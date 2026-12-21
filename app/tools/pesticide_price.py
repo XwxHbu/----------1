@@ -1,5 +1,4 @@
 """查农资价格工具"""
-"""查农资价格工具"""
 from pydantic import BaseModel, Field
 
 

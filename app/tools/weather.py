@@ -1,5 +1,4 @@
 """查天气工具"""
-"""查天气工具"""
 from pydantic import BaseModel, Field
 
 
