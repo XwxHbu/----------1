@@ -1,7 +1,7 @@
 """LLMRouter：云端优先 + 本地兜底
 
 切换规则：
-- 连接错误 / 超时 / 5xx -> 标记云端失败，走本地
+- 连接错误 / 超时 / 5xx / 本地协议错误 -> 标记云端失败，走本地
 - 4xx -> 直接抛出，不兜底（请求本身有问题）
 - 云端失败后进入冷却期，冷却结束允许试探重试
 """
@@ -17,7 +17,14 @@ class LLMRouter:
         self.cloud_healthy = True
         self.cloud_failed_at: float | None = None
 
+    def _cloud_key(self) -> str:
+        """清洗并返回云端 API Key，去除首尾空白和换行。"""
+        return (self.cfg.cloud_api_key or "").strip()
+
     def _cloud_available(self) -> bool:
+        # 没有有效 key 时不尝试云端，直接走本地
+        if not self._cloud_key():
+            return False
         if self.cloud_healthy:
             return True
         if self.cloud_failed_at and time.monotonic() - self.cloud_failed_at >= self.cfg.cooldown_seconds:
@@ -36,12 +43,12 @@ class LLMRouter:
             try:
                 return await self._call(
                     base=self.cfg.cloud_base_url,
-                    key=self.cfg.cloud_api_key,
+                    key=self._cloud_key(),
                     payload=payload,
                     timeout=self.cfg.cloud_timeout,
                     stream=stream,
                 )
-            except (httpx.ConnectError, httpx.TimeoutException):
+            except (httpx.ConnectError, httpx.TimeoutException, httpx.LocalProtocolError):
                 self._mark_cloud_failed()
             except httpx.HTTPStatusError as e:
                 if e.response.status_code >= 500:
@@ -68,7 +75,11 @@ class LLMRouter:
             raise HTTPException(503, "云端与本地模型均不可用，请稍后重试")
 
     async def _call(self, base: str, key: str, payload: dict, timeout: float, stream: bool):
-        headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+        headers = {"Content-Type": "application/json"}
+        clean_key = (key or "").strip()
+        if clean_key:
+            headers["Authorization"] = f"Bearer {clean_key}"
+
         if stream:
             # 返回一个已进入流式上下文的响应对象，由上层消费
             client = httpx.AsyncClient(timeout=timeout)
