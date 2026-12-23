@@ -1,8 +1,37 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
-<head><meta charset="UTF-8"><title>助农问诊</title></head>
+<head>
+  <meta charset="UTF-8">
+  <title>助农问诊智能种植顾问</title>
+  <link rel="stylesheet" href="style.css">
+</head>
 <body>
   <h1>助农问诊智能种植顾问</h1>
+
+  <section>
+    <h2>1. 拍照问诊</h2>
+    <input type="file" id="imageInput" accept="image/*">
+    <button id="uploadBtn">上传识别</button>
+    <pre id="visionResult"></pre>
+  </section>
+
+  <section>
+    <h2>2. 语音提问</h2>
+    <button id="recordBtn">开始录音</button>
+    <p id="recordStatus"></p>
+    <input type="file" id="audioInput" accept="audio/*">
+    <button id="uploadAudioBtn">上传音频识别</button>
+    <pre id="asrResult"></pre>
+  </section>
+
+  <section>
+    <h2>3. 智能体对话</h2>
+    <textarea id="chatInput" rows="3" placeholder="输入问题，或使用上方语音识别结果"></textarea>
+    <button id="chatBtn">发送</button>
+    <button id="speakBtn">朗读回答</button>
+    <pre id="chatResult"></pre>
+  </section>
+
   <script src="app.js"></script>
 </body>
 </html>
