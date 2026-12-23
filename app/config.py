@@ -5,6 +5,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
+    caiyun_token: str = ""
     # 云端（优先）
     cloud_base_url: str = "https://your-cloud-endpoint/v1"
     cloud_api_key: str = ""

@@ -1,8 +1,8 @@
 """LLMRouter：云端优先 + 本地兜底
 
 切换规则：
-- 连接错误 / 超时 / 5xx / 本地协议错误 -> 标记云端失败，走本地
-- 4xx -> 直接抛出，不兜底（请求本身有问题）
+- 云端连接错误 / 超时 / 5xx / 429 限流 / 401/403 等不可用情况 -> 切本地
+- 本地也不可用 -> 统一返回友好中文提示，不暴露原始报错
 - 云端失败后进入冷却期，冷却结束允许试探重试
 """
 import time
@@ -17,14 +17,7 @@ class LLMRouter:
         self.cloud_healthy = True
         self.cloud_failed_at: float | None = None
 
-    def _cloud_key(self) -> str:
-        """清洗并返回云端 API Key，去除首尾空白和换行。"""
-        return (self.cfg.cloud_api_key or "").strip()
-
     def _cloud_available(self) -> bool:
-        # 没有有效 key 时不尝试云端，直接走本地
-        if not self._cloud_key():
-            return False
         if self.cloud_healthy:
             return True
         if self.cloud_failed_at and time.monotonic() - self.cloud_failed_at >= self.cfg.cooldown_seconds:
@@ -38,30 +31,34 @@ class LLMRouter:
         self.cloud_failed_at = time.monotonic()
 
     async def chat(self, payload: dict, stream: bool = False, vision: bool = False):
-        """统一入口：云端优先，失败切本地"""
+        """统一入口：云端优先，不可用时切本地，均不可用返回友好提示"""
+        last_cloud_error = None
+
         if self._cloud_available():
             try:
                 return await self._call(
                     base=self.cfg.cloud_base_url,
-                    key=self._cloud_key(),
+                    key=self.cfg.cloud_api_key,
                     payload=payload,
                     timeout=self.cfg.cloud_timeout,
                     stream=stream,
                 )
-            except (httpx.ConnectError, httpx.TimeoutException, httpx.LocalProtocolError):
+            except (httpx.ConnectError, httpx.TimeoutException) as e:
+                last_cloud_error = f"{type(e).__name__}"
                 self._mark_cloud_failed()
             except httpx.HTTPStatusError as e:
-                if e.response.status_code >= 500:
-                    self._mark_cloud_failed()
-                else:
-                    raise HTTPException(e.response.status_code, e.response.text)
+                last_cloud_error = f"HTTP {e.response.status_code}"
+                # 429 限流、5xx、401/403 等都视为云端不可用，切本地
+                self._mark_cloud_failed()
+            except Exception as e:
+                last_cloud_error = f"{type(e).__name__}"
+                self._mark_cloud_failed()
 
         # 本地兜底
         local_payload = dict(payload)
-        if vision:
-            local_payload["model"] = self.cfg.local_vision_model
-        else:
-            local_payload["model"] = self.cfg.local_model
+        local_payload["model"] = (
+            self.cfg.local_vision_model if vision else self.cfg.local_model
+        )
 
         try:
             return await self._call(
@@ -71,17 +68,13 @@ class LLMRouter:
                 timeout=self.cfg.local_timeout,
                 stream=stream,
             )
-        except Exception:
-            raise HTTPException(503, "云端与本地模型均不可用，请稍后重试")
+        except Exception as e:
+            print(f"[LLMRouter] cloud={last_cloud_error}, local={type(e).__name__}: {e}")
+            raise HTTPException(503, "当前服务繁忙，请稍后重试")
 
     async def _call(self, base: str, key: str, payload: dict, timeout: float, stream: bool):
-        headers = {"Content-Type": "application/json"}
-        clean_key = (key or "").strip()
-        if clean_key:
-            headers["Authorization"] = f"Bearer {clean_key}"
-
+        headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
         if stream:
-            # 返回一个已进入流式上下文的响应对象，由上层消费
             client = httpx.AsyncClient(timeout=timeout)
             req = client.build_request(
                 "POST", f"{base}/chat/completions", json=payload, headers=headers
@@ -98,5 +91,10 @@ class LLMRouter:
             resp = await client.post(
                 f"{base}/chat/completions", json=payload, headers=headers
             )
-            resp.raise_for_status()
+            if resp.status_code >= 400:
+                raise httpx.HTTPStatusError(
+                    f"HTTP {resp.status_code}",
+                    request=resp.request,
+                    response=resp,
+                )
             return resp.json()

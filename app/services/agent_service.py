@@ -1,5 +1,6 @@
 """智能体编排：Function Calling 工具调用循环"""
 import json
+from datetime import datetime
 from app.core.router import LLMRouter
 from app.tools import TOOL_SCHEMAS, TOOL_REGISTRY
 
@@ -14,7 +15,17 @@ class AgentService:
         self.router = router
 
     async def run(self, messages: list[dict]) -> dict:
-        full_messages = [{"role": "system", "content": SYSTEM_PROMPT}] + messages
+        device_date = datetime.now().strftime("%Y-%m-%d %A")
+        system_msg = {
+            "role": "system",
+            "content": (
+                f"{SYSTEM_PROMPT}\n"
+                f"设备当前日期：{device_date}。"
+                "如果工具返回了 date 字段，以工具返回的日期为准；"
+                "否则使用设备日期。涉及天气必须调用 get_weather，不要编造。"
+            ),
+        }
+        full_messages = [system_msg] + messages
         payload = {
             "model": self.router.cfg.cloud_model,
             "messages": full_messages,
