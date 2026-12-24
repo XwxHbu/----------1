@@ -51,6 +51,24 @@ def list_conversations(session: Session, limit: int = 50) -> list[Conversation]:
     )
 
 
+def get_conversation(session: Session, conv_id: int) -> Conversation | None:
+    return session.get(Conversation, conv_id)
+
+
+def delete_conversation(session: Session, conv_id: int) -> bool:
+    conv = session.get(Conversation, conv_id)
+    if not conv:
+        return False
+    msgs = list(
+        session.exec(select(ChatMessage).where(ChatMessage.conversation_id == conv_id))
+    )
+    for m in msgs:
+        session.delete(m)
+    session.delete(conv)
+    session.commit()
+    return True
+
+
 def touch_conversation(session: Session, conv_id: int, title: str | None = None) -> None:
     conv = session.get(Conversation, conv_id)
     if not conv:
@@ -92,7 +110,6 @@ def add_message(
     session.commit()
     session.refresh(msg)
 
-    # 首条用户消息更新会话标题与时间
     if conversation_id is not None and role == "user":
         title = _derive_title(role, content, image_url)
         touch_conversation(session, conversation_id, title)
