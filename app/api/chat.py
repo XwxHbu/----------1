@@ -1,11 +1,9 @@
-"""POST /chat"""
+"""POST /chat 与 /chat/stream"""
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from sqlmodel import Session
 from app.dependencies import get_router
 from app.services.agent_service import AgentService
-from app.db.database import get_session
-from app.services import db_service
 
 router = APIRouter()
 
@@ -16,21 +14,37 @@ class ChatRequest(BaseModel):
 
 
 @router.post("/chat")
-async def chat(req: ChatRequest, llm_router=Depends(get_router), session: Session = Depends(get_session)):
+async def chat(req: ChatRequest, llm_router=Depends(get_router)):
     agent = AgentService(llm_router)
     try:
-        result = await agent.run(req.messages)
+        return await agent.run(req.messages)
     except HTTPException:
         raise
     except Exception as e:
         print(f"[chat] unexpected error: {type(e).__name__}: {e}")
         raise HTTPException(503, "当前服务繁忙，请稍后重试")
 
-    user_text = req.messages[-1].get("content", "") if req.messages else ""
-    try:
-        db_service.add_message(session, req.record_id, "user", str(user_text))
-        db_service.add_message(session, req.record_id, "assistant", result.get("content", ""))
-    except Exception as e:
-        print(f"[chat] db save failed: {e}")
 
-    return result
+@router.post("/chat/stream")
+async def chat_stream(req: ChatRequest, llm_router=Depends(get_router)):
+    agent = AgentService(llm_router)
+
+    async def gen():
+        try:
+            async for chunk in agent.run_stream(req.messages):
+                yield chunk
+        except HTTPException as e:
+            yield e.detail or "当前服务繁忙，请稍后重试"
+        except Exception as e:
+            print(f"[chat_stream] error: {type(e).__name__}: {e}")
+            yield "当前服务繁忙，请稍后重试"
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/plain; charset=utf-8",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )

@@ -1,10 +1,5 @@
-"""LLMRouter：云端优先 + 本地兜底
-
-切换规则：
-- 云端连接错误 / 超时 / 5xx / 429 限流 / 401/403 等不可用情况 -> 切本地
-- 本地也不可用 -> 统一返回友好中文提示，不暴露原始报错
-- 云端失败后进入冷却期，冷却结束允许试探重试
-"""
+"""LLMRouter：云端优先 + 本地兜底，支持非流式与流式"""
+import json
 import time
 import httpx
 from fastapi import HTTPException
@@ -31,7 +26,6 @@ class LLMRouter:
         self.cloud_failed_at = time.monotonic()
 
     async def chat(self, payload: dict, stream: bool = False, vision: bool = False):
-        """统一入口：云端优先，不可用时切本地，均不可用返回友好提示"""
         last_cloud_error = None
 
         if self._cloud_available():
@@ -41,20 +35,18 @@ class LLMRouter:
                     key=self.cfg.cloud_api_key,
                     payload=payload,
                     timeout=self.cfg.cloud_timeout,
-                    stream=stream,
+                    stream=False,
                 )
             except (httpx.ConnectError, httpx.TimeoutException) as e:
                 last_cloud_error = f"{type(e).__name__}"
                 self._mark_cloud_failed()
             except httpx.HTTPStatusError as e:
                 last_cloud_error = f"HTTP {e.response.status_code}"
-                # 429 限流、5xx、401/403 等都视为云端不可用，切本地
                 self._mark_cloud_failed()
             except Exception as e:
                 last_cloud_error = f"{type(e).__name__}"
                 self._mark_cloud_failed()
 
-        # 本地兜底
         local_payload = dict(payload)
         local_payload["model"] = (
             self.cfg.local_vision_model if vision else self.cfg.local_model
@@ -66,11 +58,77 @@ class LLMRouter:
                 key="ollama",
                 payload=local_payload,
                 timeout=self.cfg.local_timeout,
-                stream=stream,
+                stream=False,
             )
         except Exception as e:
             print(f"[LLMRouter] cloud={last_cloud_error}, local={type(e).__name__}: {e}")
             raise HTTPException(503, "当前服务繁忙，请稍后重试")
+
+    async def chat_stream(self, payload: dict, vision: bool = False):
+        if self._cloud_available():
+            try:
+                resp = await self._call(
+                    base=self.cfg.cloud_base_url,
+                    key=self.cfg.cloud_api_key,
+                    payload={**payload, "stream": True},
+                    timeout=self.cfg.cloud_timeout,
+                    stream=True,
+                )
+                async for chunk in self._iter_sse(resp):
+                    yield chunk
+                return
+            except (httpx.ConnectError, httpx.TimeoutException) as e:
+                print(f"[LLMRouter] cloud stream failed: {type(e).__name__}")
+                self._mark_cloud_failed()
+            except httpx.HTTPStatusError as e:
+                print(f"[LLMRouter] cloud stream failed: HTTP {e.response.status_code}")
+                self._mark_cloud_failed()
+            except Exception as e:
+                print(f"[LLMRouter] cloud stream failed: {type(e).__name__}: {e}")
+                self._mark_cloud_failed()
+
+        local_payload = {**payload, "stream": True}
+        local_payload["model"] = (
+            self.cfg.local_vision_model if vision else self.cfg.local_model
+        )
+        try:
+            resp = await self._call(
+                base=self.cfg.local_base_url,
+                key="ollama",
+                payload=local_payload,
+                timeout=self.cfg.local_timeout,
+                stream=True,
+            )
+            async for chunk in self._iter_sse(resp):
+                yield chunk
+        except Exception as e:
+            print(f"[LLMRouter] local stream failed: {type(e).__name__}: {e}")
+            raise HTTPException(503, "当前服务繁忙，请稍后重试")
+
+    async def _iter_sse(self, resp: httpx.Response):
+        try:
+            async for line in resp.aiter_lines():
+                if not line:
+                    continue
+                if line.startswith("data:"):
+                    data_str = line[5:].strip()
+                    if data_str == "[DONE]":
+                        break
+                    try:
+                        data = json.loads(data_str)
+                    except json.JSONDecodeError:
+                        continue
+                    choices = data.get("choices") or []
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta") or {}
+                    content = delta.get("content")
+                    if content:
+                        yield content
+        finally:
+            await resp.aclose()
+            if getattr(resp, "_client", None):
+                await resp._client.aclose()
 
     async def _call(self, base: str, key: str, payload: dict, timeout: float, stream: bool):
         headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
@@ -84,7 +142,11 @@ class LLMRouter:
                 await resp.aread()
                 await resp.aclose()
                 await client.aclose()
-                resp.raise_for_status()
+                raise httpx.HTTPStatusError(
+                    f"HTTP {resp.status_code}",
+                    request=resp.request,
+                    response=resp,
+                )
             return resp
 
         async with httpx.AsyncClient(timeout=timeout) as client:

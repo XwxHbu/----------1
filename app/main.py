@@ -11,6 +11,9 @@ from fastapi.responses import FileResponse
 from app.core.exceptions import http_exception_handler
 from app.api import chat, records, vision, asr
 from app.db.database import init_db
+from app.models.diagnosis import DiagnosisRecord  # noqa: F401
+from app.models.message import ChatMessage        # noqa: F401
+from app.models.conversation import Conversation  # noqa: F401
 
 
 @asynccontextmanager

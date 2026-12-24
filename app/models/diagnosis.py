@@ -8,9 +8,6 @@ def utc_now() -> datetime:
 
 
 class DiagnosisRecord(SQLModel, table=True):
-    __tablename__ = "diagnosisrecord"
-    __table_args__ = {"extend_existing": True}
-
     id: int | None = Field(default=None, primary_key=True)
     image_path: str | None = Field(default=None, description="图片路径")
     disease: str = Field(default="", description="病害名称")
