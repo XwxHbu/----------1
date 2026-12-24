@@ -14,6 +14,7 @@ const exportModal = document.getElementById("exportModal");
 const shareModal = document.getElementById("shareModal");
 const importModal = document.getElementById("importModal");
 const importText = document.getElementById("importText");
+const importFile = document.getElementById("importFile");
 const selectionBar = document.getElementById("selectionBar");
 const selectionCount = document.getElementById("selectionCount");
 
@@ -25,10 +26,17 @@ let isRecording = false;
 let mediaRecorder = null;
 let chunks = [];
 let currentConversationId = null;
-let selectionMode = null; // "export" | "share" | null
+let currentConversationTitle = "会话";
+let selectionMode = null;
 
 let typeQueue = [];
 let typing = false;
+
+function stripBrackets(title) {
+  return String(title || "会话")
+    .replace(/[\(（][^\)）]*[\)）]/g, "")
+    .trim() || "会话";
+}
 
 function startTyping(bubble) {
   if (typing) return;
@@ -67,6 +75,8 @@ function addMsgRow(role, innerEl, msgId = null) {
   checkbox.className = "msg-check";
   checkbox.checked = true;
   if (msgId !== null && msgId !== undefined) checkbox.dataset.msgId = msgId;
+  checkbox.dataset.role = role;
+  checkbox.dataset.content = innerEl.dataset.raw || innerEl.textContent || "";
   checkbox.onclick = (e) => {
     e.stopPropagation();
     updateSelectionCount();
@@ -182,32 +192,37 @@ document.getElementById("selectNoneBtn").onclick = () => {
 
 document.getElementById("cancelSelectionBtn").onclick = exitSelectionMode;
 
-function getSelectedMsgIds() {
+function getSelectedMessageObjects() {
   return Array.from(chatBox.querySelectorAll(".msg-check:checked"))
-    .map((c) => c.dataset.msgId)
-    .filter((x) => x && /^\d+$/.test(x));
+    .map((c) => ({
+      role: c.dataset.role === "assistant" ? "assistant" : "user",
+      content: c.dataset.content || "",
+      id: c.dataset.msgId || "",
+    }))
+    .filter((m) => m.content);
 }
 
 document.getElementById("exportSelectedBtn").onclick = () => {
-  if (!getSelectedMsgIds().length) return alert("请至少选择一条消息");
+  if (!getSelectedMessageObjects().length) return alert("请至少选择一条消息");
   exportModal.classList.remove("hidden");
 };
 document.getElementById("shareSelectedBtn").onclick = () => {
-  if (!getSelectedMsgIds().length) return alert("请至少选择一条消息");
+  if (!getSelectedMessageObjects().length) return alert("请至少选择一条消息");
   shareModal.classList.remove("hidden");
 };
 
 // ===== 会话 =====
-async function createConversation() {
+async function createConversation(title = "新对话") {
   try {
     const res = await fetch(`${API_BASE}/conversations`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: "新对话" }),
+      body: JSON.stringify({ title }),
     });
     if (!res.ok) return null;
     const conv = await res.json();
     currentConversationId = conv.id;
+    currentConversationTitle = conv.title || title;
     return conv;
   } catch (e) {
     console.warn("create conversation failed", e);
@@ -290,6 +305,7 @@ async function deleteConversation(convId) {
     if (!res.ok) throw new Error("删除失败");
     if (currentConversationId === convId) {
       currentConversationId = null;
+      currentConversationTitle = "会话";
       resetChatBox();
     }
     await loadConversations();
@@ -303,33 +319,40 @@ document.getElementById("cancelExportBtn").onclick = () => {
   exportModal.classList.add("hidden");
 };
 document.getElementById("confirmExportBtn").onclick = async () => {
-  if (!currentConversationId) return;
   const fmt = document.querySelector('input[name="exportFmt"]:checked').value;
-  const ids = getSelectedMsgIds();
-  if (!ids.length) return alert("请至少选择一条消息");
+  const msgs = getSelectedMessageObjects();
+  if (!msgs.length) return alert("请至少选择一条消息");
 
   try {
-    const res = await fetch(
-      `${API_BASE}/conversations/${currentConversationId}/export?fmt=${fmt}&message_ids=${ids.join(",")}`
-    );
-    if (!res.ok) throw new Error("导出失败");
-    const data = await res.json();
-
     let content, mime, ext;
+    const title = currentConversationTitle || "会话";
     if (fmt === "json") {
-      content = JSON.stringify(data.content, null, 2);
+      const payload = {
+        title,
+        messages: msgs.map((m) => ({ role: m.role, content: m.content })),
+      };
+      content = JSON.stringify(payload, null, 2);
       mime = "application/json;charset=utf-8";
       ext = "json";
-    } else {
-      content = data.content || "";
+    } else if (fmt === "txt") {
+      content = msgs
+        .map((m) => `${m.role === "user" ? "用户" : "助手"}：${m.content}`)
+        .join("\n\n");
       mime = "text/plain;charset=utf-8";
-      ext = fmt === "txt" ? "txt" : "md";
+      ext = "txt";
+    } else {
+      content = msgs
+        .map((m) => `**${m.role === "user" ? "用户" : "助手"}**：${m.content}`)
+        .join("\n\n");
+      mime = "text/markdown;charset=utf-8";
+      ext = "md";
     }
+    const fileNameBase = stripBrackets(title).replace(/[\\/:*?"<>|]/g, "_");
     const blob = new Blob([content], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${(data.title || "会话").replace(/[\\/:*?"<>|]/g, "_")}.${ext}`;
+    a.download = `${fileNameBase}.${ext}`;
     a.click();
     URL.revokeObjectURL(url);
     exportModal.classList.add("hidden");
@@ -344,56 +367,69 @@ document.getElementById("cancelShareBtn").onclick = () => {
   shareModal.classList.add("hidden");
 };
 
+function buildGenericText() {
+  const msgs = getSelectedMessageObjects();
+  return msgs
+    .map((m) => `${m.role === "user" ? "用户" : "助手"}：${m.content}`)
+    .join("\n\n");
+}
+
 document.getElementById("shareCopyGenericBtn").onclick = async () => {
-  if (!currentConversationId) return;
-  const ids = getSelectedMsgIds();
-  if (!ids.length) return alert("请至少选择一条消息");
+  const text = buildGenericText();
+  if (!text) return alert("请至少选择一条消息");
   try {
-    const res = await fetch(
-      `${API_BASE}/conversations/${currentConversationId}/export?fmt=markdown&message_ids=${ids.join(",")}`
-    );
-    if (!res.ok) throw new Error("生成分享内容失败");
-    const data = await res.json();
-    await navigator.clipboard.writeText(data.content || "");
+    await navigator.clipboard.writeText(text);
     alert("已复制为通用对话文本，可粘贴给其他大模型");
     shareModal.classList.add("hidden");
     exitSelectionMode();
   } catch (e) {
-    alert(e.message || "复制失败");
+    alert("复制失败，请手动复制");
   }
 };
 
 document.getElementById("shareGenerateLinkBtn").onclick = async () => {
-  if (!currentConversationId) return;
-  const ids = getSelectedMsgIds();
-  if (!ids.length) return alert("请至少选择一条消息");
-  try {
-    const res = await fetch(
-      `${API_BASE}/conversations/${currentConversationId}/export?fmt=json&message_ids=${ids.join(",")}`
-    );
-    if (!res.ok) throw new Error("生成分享内容失败");
-    const data = await res.json();
+  const msgs = getSelectedMessageObjects();
+  if (!msgs.length) return alert("请至少选择一条消息");
 
-    const json = JSON.stringify(data.content);
-    const encoded = btoa(unescape(encodeURIComponent(json)));
-    const link = `${location.origin}/?import=${encoded}`;
+  const payload = {
+    title: currentConversationTitle || "分享对话",
+    messages: msgs.map((m) => ({ role: m.role, content: m.content })),
+  };
+  const json = JSON.stringify(payload);
+  const encoded = btoa(unescape(encodeURIComponent(json)));
+  const link = `${location.origin}/?import=${encoded}`;
+
+  try {
     await navigator.clipboard.writeText(link);
-    alert("已生成并复制本地分享链接，对方打开后可导入");
+    alert("已生成并复制本地分享链接，对方打开后可临时查看（不写入历史）");
     shareModal.classList.add("hidden");
     exitSelectionMode();
   } catch (e) {
-    alert(e.message || "生成链接失败");
+    alert("生成链接失败，请重试");
   }
 };
 
 // ===== 导入 =====
 document.getElementById("importBtn").onclick = () => {
   importText.value = "";
+  if (importFile) importFile.value = "";
   importModal.classList.remove("hidden");
 };
 document.getElementById("cancelImportBtn").onclick = () => {
   importModal.classList.add("hidden");
 };
+
+if (importFile) {
+  importFile.onchange = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      importText.value = String(reader.result || "");
+    };
+    reader.readAsText(file, "utf-8");
+  };
+}
 
 function parseImportText(text) {
   const trimmed = (text || "").trim();
@@ -405,6 +441,15 @@ function parseImportText(text) {
       return {
         title: obj.title || "导入对话",
         messages: obj.messages.map((m) => ({
+          role: m.role === "assistant" ? "assistant" : "user",
+          content: String(m.content || ""),
+        })),
+      };
+    }
+    if (Array.isArray(obj)) {
+      return {
+        title: "导入对话",
+        messages: obj.map((m) => ({
           role: m.role === "assistant" ? "assistant" : "user",
           content: String(m.content || ""),
         })),
@@ -448,7 +493,7 @@ function parseImportText(text) {
 document.getElementById("confirmImportBtn").onclick = async () => {
   const parsed = parseImportText(importText.value);
   if (!parsed || !parsed.messages.length) {
-    return alert("无法解析导入内容，请粘贴 JSON 或“用户：/助手：”格式文本");
+    return alert("无法解析导入内容，请选择 JSON 文件或粘贴“用户：/助手：”格式文本");
   }
   try {
     const res = await fetch(`${API_BASE}/conversations/import`, {
@@ -468,6 +513,7 @@ document.getElementById("confirmImportBtn").onclick = async () => {
   }
 };
 
+// 分享链接：只临时展示，不写入历史
 async function autoImportFromUrl() {
   const params = new URLSearchParams(location.search);
   const encoded = params.get("import");
@@ -475,18 +521,15 @@ async function autoImportFromUrl() {
   try {
     const json = decodeURIComponent(escape(atob(encoded)));
     const obj = JSON.parse(json);
-    const res = await fetch(`${API_BASE}/conversations/import`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: obj.title || "分享导入",
-        messages: obj.messages || [],
-      }),
-    });
-    if (res.ok) {
-      const data = await res.json();
-      await loadConversations();
-      if (data.conversation_id) await selectConversation(data.conversation_id);
+    const messages = Array.isArray(obj.messages) ? obj.messages : [];
+    if (!messages.length) return;
+
+    currentConversationId = null;
+    currentConversationTitle = obj.title || "分享对话";
+    resetChatBox();
+    chatBox.innerHTML = `<div class="msg assistant">来自分享链接的对话（仅临时展示，不写入历史）</div>`;
+    for (const m of messages) {
+      addMsg(m.role === "assistant" ? "assistant" : "user", String(m.content || ""));
     }
   } catch (e) {
     console.warn("auto import failed", e);
@@ -507,6 +550,9 @@ async function selectConversation(convId) {
       if (m.image_url) addImageMsg(m.image_url, "历史图片", m.id);
       if (m.content) addMsg(m.role === "user" ? "user" : "assistant", m.content, m.id);
     }
+    const convs = await fetch(`${API_BASE}/conversations`).then((r) => r.json());
+    const cur = Array.isArray(convs) ? convs.find((c) => c.id === convId) : null;
+    currentConversationTitle = cur?.title || "会话";
   } catch (e) {
     console.warn("load messages failed", e);
   }
@@ -555,7 +601,7 @@ async function saveMessage(role, content, imageUrl = null) {
 
 window.addEventListener("DOMContentLoaded", async () => {
   await autoImportFromUrl();
-  await loadLatestConversation();
+  if (!currentConversationId) await loadLatestConversation();
 });
 
 document.getElementById("newChatBtn").onclick = async () => {
@@ -569,6 +615,7 @@ document.getElementById("refreshRecordsBtn").onclick = loadConversations;
 document.getElementById("clearHistoryBtn").onclick = async () => {
   if (!confirm("确定清空当前对话显示？")) return;
   currentConversationId = null;
+  currentConversationTitle = "会话";
   resetChatBox();
   await loadConversations();
 };

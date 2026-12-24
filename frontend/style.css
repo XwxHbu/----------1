@@ -155,11 +155,7 @@ header p { margin: 4px 0 0; font-size: 13px; color: #5a6b60; }
 .msg.assistant { background: #f0f4f1; }
 .msg.assistant b, .msg.assistant strong { font-weight: 700; }
 
-.msg.image {
-  padding: 0;
-  background: transparent !important;
-  border: none !important;
-}
+.msg.image { padding: 0; background: transparent !important; border: none !important; }
 .msg.image img {
   max-width: 240px;
   max-height: 240px;
