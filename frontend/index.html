@@ -2,36 +2,80 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>助农问诊智能种植顾问</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <h1>助农问诊智能种植顾问</h1>
+  <div class="layout">
+    <!-- 侧边栏 -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <button id="newChatBtn" class="new-chat-btn">＋ 新对话</button>
+      </div>
+      <div id="recordList" class="record-list">
+        <!-- 历史问诊/会话列表 -->
+      </div>
+      <div class="sidebar-footer">
+        <button id="refreshRecordsBtn" class="ghost">刷新记录</button>
+        <button id="clearHistoryBtn" class="ghost danger">清空历史</button>
+      </div>
+    </aside>
 
-  <section>
-    <h2>1. 拍照问诊</h2>
-    <input type="file" id="imageInput" accept="image/*">
-    <button id="uploadBtn">上传识别</button>
-    <pre id="visionResult"></pre>
-  </section>
+    <!-- 主区域 -->
+    <div class="app">
+      <header>
+        <h1>助农问诊智能种植顾问</h1>
+        <p>拍照识病 · 语音提问 · 方案朗读</p>
+      </header>
 
-  <section>
-    <h2>2. 语音提问</h2>
-    <button id="recordBtn">开始录音</button>
-    <p id="recordStatus"></p>
-    <input type="file" id="audioInput" accept="audio/*">
-    <button id="uploadAudioBtn">上传音频识别</button>
-    <pre id="asrResult"></pre>
-  </section>
+      <main id="chatBox" class="chat-box">
+        <div class="msg assistant">你好，我是助农问诊顾问。可以拍照或上传叶片图片，也可以直接说话或输入问题。</div>
+      </main>
 
-  <section>
-    <h2>3. 智能体对话</h2>
-    <textarea id="chatInput" rows="3" placeholder="输入问题，或使用上方语音识别结果"></textarea>
-    <button id="chatBtn">发送</button>
-    <button id="speakBtn">朗读回答</button>
-    <pre id="chatResult"></pre>
-  </section>
+      <div id="previewBar" class="preview-bar hidden">
+        <img id="imagePreview" alt="预览">
+        <span id="previewName"></span>
+        <button id="clearPreviewBtn" class="ghost">移除</button>
+      </div>
 
-  <script src="app.js"></script>
+      <div id="imageActionModal" class="modal hidden">
+        <div class="modal-box action-box">
+          <h3>选择图片来源</h3>
+          <div class="action-list">
+            <button id="chooseCameraBtn" class="action-btn">📷 拍照</button>
+            <button id="chooseUploadBtn" class="action-btn">📁 上传图片</button>
+          </div>
+          <button id="closeActionModalBtn" class="ghost">取消</button>
+        </div>
+      </div>
+
+      <div id="cameraModal" class="modal hidden">
+        <div class="modal-box">
+          <video id="cameraVideo" autoplay playsinline></video>
+          <div class="camera-actions">
+            <button id="captureBtn" class="send-btn">拍照</button>
+            <button id="closeCameraBtn" class="ghost">取消</button>
+          </div>
+        </div>
+      </div>
+
+      <footer class="composer">
+        <button class="icon-btn" id="imageEntryBtn" title="拍照或上传图片">📷</button>
+        <input type="file" id="imageInput" accept="image/*" hidden>
+        <button class="icon-btn" id="voiceBtn" title="语音输入">🎤</button>
+        <textarea id="chatInput" rows="1" placeholder="输入问题，或使用左侧按钮"></textarea>
+        <button class="send-btn" id="chatBtn">发送</button>
+      </footer>
+
+      <div class="status-bar">
+        <span id="statusText"></span>
+        <button id="speakBtn" class="ghost">🔊 朗读回答</button>
+        <button id="stopSpeakBtn" class="ghost">停止</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
 </body>
 </html>
