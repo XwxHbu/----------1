@@ -29,6 +29,16 @@
         <div class="msg assistant">你好，我是助农问诊顾问。可以拍照或上传叶片图片，也可以直接说话或输入问题。</div>
       </main>
 
+      <!-- 消息选择模式操作栏 -->
+      <div id="selectionBar" class="selection-bar hidden">
+        <span id="selectionCount">已选 0 条</span>
+        <button id="selectAllBtn" class="ghost">全选</button>
+        <button id="selectNoneBtn" class="ghost">全不选</button>
+        <button id="cancelSelectionBtn" class="ghost">取消</button>
+        <button id="exportSelectedBtn" class="send-btn">导出</button>
+        <button id="shareSelectedBtn" class="send-btn">分享</button>
+      </div>
+
       <div id="previewBar" class="preview-bar hidden">
         <img id="imagePreview" alt="预览">
         <span id="previewName"></span>
@@ -53,23 +63,38 @@
           <div class="export-format-list">
             <label><input type="radio" name="exportFmt" value="markdown" checked> Markdown (.md)</label>
             <label><input type="radio" name="exportFmt" value="txt"> 纯文本 (.txt)</label>
-            <label><input type="radio" name="exportFmt" value="json"> JSON (.json)</label>
+            <label><input type="radio" name="exportFmt" value="json"> JSON (.json，可用于导入)</label>
           </div>
           <div style="display:flex; gap:10px; justify-content:flex-end;">
             <button id="cancelExportBtn" class="ghost">取消</button>
-            <button id="confirmExportBtn" class="send-btn">导出</button>
+            <button id="confirmExportBtn" class="send-btn">确认导出</button>
           </div>
         </div>
       </div>
 
-      <!-- 分享消息选择弹窗 -->
+      <!-- 分享方式弹窗 -->
       <div id="shareModal" class="modal hidden">
         <div class="modal-box">
-          <h3>选择要分享的消息</h3>
-          <div id="shareMessageList" class="share-message-list"></div>
-          <div style="display:flex; gap:10px; justify-content:flex-end;">
+          <h3>选择分享方式</h3>
+          <div class="share-method-list">
+            <button id="shareCopyGenericBtn" class="action-btn">复制为通用对话文本（可粘贴给其他大模型）</button>
+            <button id="shareGenerateLinkBtn" class="action-btn">生成分享链接（本地）</button>
+          </div>
+          <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:10px;">
             <button id="cancelShareBtn" class="ghost">取消</button>
-            <button id="confirmShareBtn" class="send-btn">分享/复制</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 导入弹窗 -->
+      <div id="importModal" class="modal hidden">
+        <div class="modal-box">
+          <h3>导入对话</h3>
+          <p class="import-tip">支持粘贴 JSON（{title, messages:[{role,content}]}）或其他大模型的问答文本</p>
+          <textarea id="importText" rows="8" placeholder='例如：&#10;{"title":"导入对话","messages":[{"role":"user","content":"你好"},{"role":"assistant","content":"你好！"}]}'></textarea>
+          <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:10px;">
+            <button id="cancelImportBtn" class="ghost">取消</button>
+            <button id="confirmImportBtn" class="send-btn">导入</button>
           </div>
         </div>
       </div>
@@ -94,6 +119,7 @@
 
       <div class="status-bar">
         <span id="statusText"></span>
+        <button id="importBtn" class="ghost">导入对话</button>
         <button id="speakBtn" class="ghost">🔊 朗读回答</button>
         <button id="stopSpeakBtn" class="ghost">停止</button>
       </div>
