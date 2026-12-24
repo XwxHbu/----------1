@@ -10,6 +10,9 @@ const cameraModal = document.getElementById("cameraModal");
 const cameraVideo = document.getElementById("cameraVideo");
 const imageInput = document.getElementById("imageInput");
 const recordList = document.getElementById("recordList");
+const exportModal = document.getElementById("exportModal");
+const shareModal = document.getElementById("shareModal");
+const shareMessageList = document.getElementById("shareMessageList");
 
 let lastAnswer = "";
 let pendingImage = null;
@@ -19,11 +22,12 @@ let isRecording = false;
 let mediaRecorder = null;
 let chunks = [];
 let currentConversationId = null;
+let exportTargetConvId = null;
+let shareTargetConvId = null;
 
 let typeQueue = [];
 let typing = false;
 
-// ===== 打字机 =====
 function startTyping(bubble) {
   if (typing) return;
   typing = true;
@@ -127,6 +131,10 @@ async function ensureConversation() {
   if (!currentConversationId) await createConversation();
 }
 
+function closeAllPopovers() {
+  document.querySelectorAll(".menu-popover").forEach((el) => el.remove());
+}
+
 async function loadConversations() {
   try {
     const res = await fetch(`${API_BASE}/conversations`);
@@ -143,14 +151,160 @@ async function loadConversations() {
       div.innerHTML = `
         <div class="title">${escapeHtml(c.title || "新对话")}</div>
         <div class="meta">${escapeHtml((c.updated_at || "").slice(0, 16).replace("T", " "))}</div>
+        <button class="more-btn" title="更多">···</button>
       `;
       div.onclick = () => selectConversation(c.id);
+      div.querySelector(".more-btn").onclick = (e) => {
+        e.stopPropagation();
+        const existing = div.querySelector(".menu-popover");
+        closeAllPopovers();
+        if (existing) return;
+
+        const menu = document.createElement("div");
+        menu.className = "menu-popover";
+        menu.innerHTML = `
+          <button data-action="export">导出</button>
+          <button data-action="share">分享</button>
+          <button data-action="delete" class="danger">删除</button>
+        `;
+        menu.querySelector('[data-action="export"]').onclick = (ev) => {
+          ev.stopPropagation();
+          menu.remove();
+          openExportModal(c.id);
+        };
+        menu.querySelector('[data-action="share"]').onclick = (ev) => {
+          ev.stopPropagation();
+          menu.remove();
+          openShareModal(c.id);
+        };
+        menu.querySelector('[data-action="delete"]').onclick = async (ev) => {
+          ev.stopPropagation();
+          menu.remove();
+          if (!confirm(`删除会话「${c.title || "新对话"}」？`)) return;
+          await deleteConversation(c.id);
+        };
+        div.appendChild(menu);
+      };
       recordList.appendChild(div);
     }
   } catch (e) {
     console.warn("load conversations failed", e);
   }
 }
+
+document.addEventListener("click", () => closeAllPopovers());
+
+async function deleteConversation(convId) {
+  try {
+    const res = await fetch(`${API_BASE}/conversations/${convId}`, { method: "DELETE" });
+    if (!res.ok) throw new Error("删除失败");
+    if (currentConversationId === convId) {
+      currentConversationId = null;
+      resetChatBox();
+    }
+    await loadConversations();
+  } catch (e) {
+    alert(e.message || "删除失败");
+  }
+}
+
+// ===== 导出弹窗 =====
+function openExportModal(convId) {
+  exportTargetConvId = convId;
+  exportModal.classList.remove("hidden");
+}
+document.getElementById("cancelExportBtn").onclick = () => {
+  exportModal.classList.add("hidden");
+};
+document.getElementById("confirmExportBtn").onclick = async () => {
+  if (!exportTargetConvId) return;
+  const fmt = document.querySelector('input[name="exportFmt"]:checked').value;
+  try {
+    const res = await fetch(
+      `${API_BASE}/conversations/${exportTargetConvId}/export?fmt=${fmt}`
+    );
+    if (!res.ok) throw new Error("导出失败");
+    const data = await res.json();
+    let content, mime, ext;
+    if (fmt === "json") {
+      content = JSON.stringify(data.content, null, 2);
+      mime = "application/json;charset=utf-8";
+      ext = "json";
+    } else {
+      content = data.content || "";
+      mime = "text/plain;charset=utf-8";
+      ext = fmt === "txt" ? "txt" : "md";
+    }
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${(data.title || "会话").replace(/[\\/:*?"<>|]/g, "_")}.${ext}`;
+    a.click();
+    URL.revokeObjectURL(url);
+    exportModal.classList.add("hidden");
+  } catch (e) {
+    alert(e.message || "导出失败");
+  }
+};
+
+// ===== 分享弹窗：选择消息 =====
+async function openShareModal(convId) {
+  shareTargetConvId = convId;
+  shareMessageList.innerHTML = "加载中...";
+  shareModal.classList.remove("hidden");
+  try {
+    const res = await fetch(`${API_BASE}/messages?conversation_id=${convId}&limit=200`);
+    if (!res.ok) throw new Error("加载消息失败");
+    const list = await res.json();
+    shareMessageList.innerHTML = "";
+    if (!Array.isArray(list) || !list.length) {
+      shareMessageList.innerHTML = `<div class="record-empty">没有消息</div>`;
+      return;
+    }
+    for (const m of list) {
+      const item = document.createElement("label");
+      item.className = "share-msg-item";
+      item.innerHTML = `
+        <input type="checkbox" value="${m.id}" checked>
+        <span class="role">${m.role === "user" ? "用户" : "助手"}</span>
+        <span class="text">${escapeHtml(m.image_url ? "[图片]" : m.content || "")}</span>
+      `;
+      shareMessageList.appendChild(item);
+    }
+  } catch (e) {
+    shareMessageList.innerHTML = `<div class="record-empty">加载失败</div>`;
+  }
+}
+document.getElementById("cancelShareBtn").onclick = () => {
+  shareModal.classList.add("hidden");
+};
+document.getElementById("confirmShareBtn").onclick = async () => {
+  if (!shareTargetConvId) return;
+  const checked = Array.from(
+    shareMessageList.querySelectorAll('input[type="checkbox"]:checked')
+  ).map((el) => el.value);
+  if (!checked.length) return alert("请至少选择一条消息");
+
+  try {
+    const res = await fetch(
+      `${API_BASE}/conversations/${shareTargetConvId}/export?fmt=markdown&message_ids=${checked.join(",")}`
+    );
+    if (!res.ok) throw new Error("生成分享内容失败");
+    const data = await res.json();
+    const text = data.content || "";
+
+    if (navigator.share) {
+      await navigator.share({ title: data.title || "助农问诊会话", text });
+    } else {
+      await navigator.clipboard.writeText(text);
+      alert("当前浏览器不支持系统分享，已将所选消息复制到剪贴板");
+    }
+    shareModal.classList.add("hidden");
+  } catch (e) {
+    alert(e.message || "分享失败");
+  }
+};
 
 async function selectConversation(convId) {
   currentConversationId = convId;
@@ -186,7 +340,6 @@ async function loadLatestConversation() {
   }
 }
 
-// ===== 消息保存 =====
 async function saveMessage(role, content, imageUrl = null) {
   await ensureConversation();
   try {
@@ -205,7 +358,6 @@ async function saveMessage(role, content, imageUrl = null) {
   }
 }
 
-// ===== 初始化 =====
 window.addEventListener("DOMContentLoaded", async () => {
   await loadLatestConversation();
 });
@@ -543,7 +695,6 @@ async function sendChatStream(content) {
   }
 }
 
-// ===== TTS =====
 document.getElementById("speakBtn").onclick = () => {
   if (!lastAnswer) return alert("还没有可朗读的回答");
   speechSynthesis.cancel();
