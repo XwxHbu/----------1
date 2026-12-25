@@ -17,13 +17,25 @@ const importText = document.getElementById("importText");
 const importFile = document.getElementById("importFile");
 const selectionBar = document.getElementById("selectionBar");
 const selectionCount = document.getElementById("selectionCount");
+const modeToggleBtn = document.getElementById("modeToggleBtn");
+const voiceStatus = document.getElementById("voiceStatus");
+const voiceHint = document.getElementById("voiceHint");
+const voiceHintText = document.getElementById("voiceHintText");
+const textModeArea = document.getElementById("textModeArea");
+const voiceModeArea = document.getElementById("voiceModeArea");
+const voiceRecordArea = document.getElementById("voiceRecordArea");
+const voiceAreaText = document.getElementById("voiceAreaText");
+const voiceAreaSub = document.getElementById("voiceAreaSub");
+const chatBtn = document.getElementById("chatBtn");
 
 let lastAnswer = "";
 let pendingImage = null;
 let cameraStream = null;
 let isGenerating = false;
-let isRecording = false;
+let inputMode = "text";
+let voiceState = "idle";
 let mediaRecorder = null;
+let mediaStream = null;
 let chunks = [];
 let currentConversationId = null;
 let currentConversationTitle = "会话";
@@ -32,10 +44,23 @@ let selectionMode = null;
 let typeQueue = [];
 let typing = false;
 
+/* 文字模式：长按输入框语音转文字（不自动发送） */
+let holdTimer = null;
+let holdActive = false;
+let holdCancelled = false;
+let holdStartY = 0;
+let holdRecognition = null;
+let holdTranscript = "";
+const LONG_PRESS_MS = 350;
+const CANCEL_MOVE_PX = 60;
+
+/* 语音模式：按住录音，松手发送，上滑取消 */
+let recPressed = false;
+let recCancelled = false;
+let recStartY = 0;
+
 function stripBrackets(title) {
-  return String(title || "会话")
-    .replace(/[\(（][^\)）]*[\)）]/g, "")
-    .trim() || "会话";
+  return String(title || "会话").replace(/[\(（][^\)）]*[\)）]/g, "").trim() || "会话";
 }
 
 function startTyping(bubble) {
@@ -122,6 +147,25 @@ function addImageMsg(url, name, msgId = null) {
   return addMsgRow("user", div, msgId);
 }
 
+function addAudioMsg(audioUrl, initialText = "识别中...") {
+  const div = document.createElement("div");
+  div.className = "msg audio";
+
+  const audio = document.createElement("audio");
+  audio.controls = true;
+  audio.src = audioUrl;
+
+  const asr = document.createElement("div");
+  asr.className = "asr-text pending";
+  asr.textContent = initialText;
+
+  div.appendChild(audio);
+  div.appendChild(asr);
+
+  const wrap = addMsgRow("user", div, null);
+  return { wrap, asrEl: asr, audioEl: audio };
+}
+
 function setStatus(text) {
   statusText.textContent = text || "";
 }
@@ -157,7 +201,7 @@ function resetChatBox() {
   exitSelectionMode();
 }
 
-// ===== 选择模式 =====
+/* ===== 选择模式 ===== */
 function enterSelectionMode(mode) {
   selectionMode = mode;
   chatBox.classList.add("selecting");
@@ -211,7 +255,7 @@ document.getElementById("shareSelectedBtn").onclick = () => {
   shareModal.classList.remove("hidden");
 };
 
-// ===== 会话 =====
+/* ===== 会话 ===== */
 async function createConversation(title = "新对话") {
   try {
     const res = await fetch(`${API_BASE}/conversations`, {
@@ -314,7 +358,7 @@ async function deleteConversation(convId) {
   }
 }
 
-// ===== 导出 =====
+/* ===== 导出 ===== */
 document.getElementById("cancelExportBtn").onclick = () => {
   exportModal.classList.add("hidden");
 };
@@ -362,7 +406,7 @@ document.getElementById("confirmExportBtn").onclick = async () => {
   }
 };
 
-// ===== 分享 =====
+/* ===== 分享 ===== */
 document.getElementById("cancelShareBtn").onclick = () => {
   shareModal.classList.add("hidden");
 };
@@ -409,7 +453,7 @@ document.getElementById("shareGenerateLinkBtn").onclick = async () => {
   }
 };
 
-// ===== 导入 =====
+/* ===== 导入 ===== */
 document.getElementById("importBtn").onclick = () => {
   importText.value = "";
   if (importFile) importFile.value = "";
@@ -513,7 +557,6 @@ document.getElementById("confirmImportBtn").onclick = async () => {
   }
 };
 
-// 分享链接：只临时展示，不写入历史
 async function autoImportFromUrl() {
   const params = new URLSearchParams(location.search);
   const encoded = params.get("import");
@@ -620,7 +663,7 @@ document.getElementById("clearHistoryBtn").onclick = async () => {
   await loadConversations();
 };
 
-// ===== 定位 =====
+/* ===== 定位 ===== */
 async function getCurrentCity() {
   if (!navigator.geolocation) return null;
   return new Promise((resolve) => {
@@ -644,7 +687,7 @@ async function getCurrentCity() {
   });
 }
 
-// ===== 图片入口 =====
+/* ===== 图片入口 ===== */
 document.getElementById("imageEntryBtn").onclick = () => {
   imageActionModal.classList.remove("hidden");
 };
@@ -670,7 +713,7 @@ imageInput.addEventListener("change", (e) => {
 });
 document.getElementById("clearPreviewBtn").onclick = clearPreview;
 
-// ===== 摄像头 =====
+/* ===== 摄像头 ===== */
 async function openCamera() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     alert("当前浏览器不支持摄像头，请改用上传图片");
@@ -718,89 +761,420 @@ document.getElementById("captureBtn").onclick = () => {
   }, "image/jpeg", 0.9);
 };
 
-// ===== 语音 =====
-async function recognizeWithBrowser() {
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRecognition) return null;
-  return new Promise((resolve) => {
-    const rec = new SpeechRecognition();
-    rec.lang = "zh-CN";
-    rec.interimResults = false;
-    rec.maxAlternatives = 1;
-    rec.onresult = (e) => resolve(e.results[0][0].transcript);
-    rec.onerror = () => resolve(null);
-    rec.onend = () => resolve(null);
-    try {
-      rec.start();
-      setStatus("浏览器语音识别中...");
-    } catch {
-      resolve(null);
-    }
-  });
+/* ===== 文字/语音模式切换 ===== */
+function setInputMode(mode) {
+  inputMode = mode;
+  if (mode === "voice") {
+    modeToggleBtn.textContent = "⌨️";
+    modeToggleBtn.title = "切换为文字输入";
+    textModeArea.classList.add("hidden");
+    voiceModeArea.classList.remove("hidden");
+    chatBtn.classList.add("hidden");
+  } else {
+    modeToggleBtn.textContent = "🎤";
+    modeToggleBtn.title = "切换为语音输入";
+    textModeArea.classList.remove("hidden");
+    voiceModeArea.classList.add("hidden");
+    chatBtn.classList.remove("hidden");
+  }
 }
 
-async function recordAndSendToASR() {
+modeToggleBtn.onclick = () => {
+  setInputMode(inputMode === "text" ? "voice" : "text");
+};
+
+/* ===== 文字模式：输入框长按语音转文字（不自动发送） ===== */
+function showVoiceHint(text) {
+  if (!voiceHint || !voiceHintText) return;
+  voiceHintText.textContent = text;
+  voiceHint.classList.remove("hidden");
+}
+function hideVoiceHint() {
+  if (!voiceHint) return;
+  voiceHint.classList.add("hidden");
+}
+
+async function beginHoldRecognition() {
+  holdActive = true;
+  holdCancelled = false;
+  holdTranscript = "";
+  showVoiceHint("正在聆听…松手填入文字，上滑取消");
+
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    showVoiceHint("当前浏览器暂不支持语音识别");
+    holdActive = false;
+    setTimeout(hideVoiceHint, 1000);
+    return;
+  }
+  holdRecognition = new SpeechRecognition();
+  holdRecognition.lang = "zh-CN";
+  holdRecognition.interimResults = true;
+  holdRecognition.maxAlternatives = 1;
+
+  holdRecognition.onresult = (e) => {
+    if (holdCancelled) return;
+    let transcript = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      transcript += e.results[i][0].transcript;
+    }
+    const t = transcript.trim();
+    if (t) {
+      holdTranscript = t;
+      chatInput.value = t;
+      showVoiceHint(`识别中：${t}（松手保留文字）`);
+    }
+  };
+
+  holdRecognition.onerror = () => {
+    holdActive = false;
+    hideVoiceHint();
+  };
+
+  holdRecognition.onend = () => {
+    holdActive = false;
+    hideVoiceHint();
+    // 若用户已松手（不是长按中），确保提示消失、文字保留
+    if (!holdCancelled && holdTranscript) {
+      chatInput.value = holdTranscript;
+    }
+  };
+
+  try {
+    holdRecognition.start();
+  } catch (e) {
+    holdActive = false;
+    hideVoiceHint();
+  }
+}
+
+function endHoldRecognition() {
+  if (holdTimer) {
+    clearTimeout(holdTimer);
+    holdTimer = null;
+  }
+
+  hideVoiceHint();
+
+  if (holdRecognition) {
+    try { holdRecognition.stop(); } catch (e) {}
+    holdRecognition = null;
+  }
+  holdActive = false;
+}
+
+(function bindHoldOnInput() {
+  if (!chatInput) return;
+
+  chatInput.addEventListener("pointerdown", (e) => {
+    if (inputMode !== "text") return;
+    if (isGenerating) {
+      setStatus("正在生成回答，请稍后");
+      return;
+    }
+    holdCancelled = false;
+    holdTranscript = "";
+    holdStartY = e.clientY;
+    try { chatInput.setPointerCapture(e.pointerId); } catch (err) {}
+
+    holdTimer = setTimeout(() => {
+      holdTimer = null;
+      beginHoldRecognition();
+    }, LONG_PRESS_MS);
+  });
+
+  chatInput.addEventListener("pointermove", (e) => {
+    if (!holdActive) return;
+    const dy = e.clientY - holdStartY;
+    if (dy < -CANCEL_MOVE_PX) {
+      if (!holdCancelled) {
+        holdCancelled = true;
+        showVoiceHint("松手取消语音输入");
+        if (holdRecognition) {
+          try { holdRecognition.abort(); } catch (err) {}
+        }
+      }
+    } else if (holdCancelled && dy > -CANCEL_MOVE_PX / 2) {
+      holdCancelled = false;
+      showVoiceHint("继续按住说话…");
+    }
+  });
+
+  const finish = () => {
+    if (holdTimer) {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+      hideVoiceHint();
+      chatInput.focus();
+      return;
+    }
+
+    if (holdCancelled) {
+      holdActive = false;
+      if (holdRecognition) {
+        try { holdRecognition.abort(); } catch (e) {}
+        holdRecognition = null;
+      }
+      chatInput.value = "";
+      hideVoiceHint();
+      return;
+    }
+
+    endHoldRecognition();
+    // 关键：松手后立即隐藏提示，并把已识别文字保留在输入框
+    hideVoiceHint();
+    if (holdTranscript) chatInput.value = holdTranscript;
+  };
+
+  chatInput.addEventListener("pointerup", finish);
+  chatInput.addEventListener("pointercancel", () => {
+    holdCancelled = true;
+    finish();
+  });
+})();
+
+/* ===== 语音模式：按住录音，松手自动发送，上滑取消 ===== */
+function audioBufferToWav(buffer, sampleRate = 16000) {
+  const numChannels = 1;
+  const length = Math.floor(buffer.duration * sampleRate);
+  const src = buffer.getChannelData(0);
+
+  const pcm = new Float32Array(length);
+  const ratio = buffer.sampleRate / sampleRate;
+  for (let i = 0; i < length; i++) {
+    pcm[i] = src[Math.floor(i * ratio)] || 0;
+  }
+
+  const wavBuffer = new ArrayBuffer(44 + pcm.length * 2);
+  const view = new DataView(wavBuffer);
+
+  function writeString(offset, str) {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  }
+
+  writeString(0, "RIFF");
+  view.setUint32(4, 36 + pcm.length * 2, true);
+  writeString(8, "WAVE");
+  writeString(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * numChannels * 2, true);
+  view.setUint16(32, numChannels * 2, true);
+  view.setUint16(34, 16, true);
+  writeString(36, "data");
+  view.setUint32(40, pcm.length * 2, true);
+
+  let offset = 44;
+  for (let i = 0; i < pcm.length; i++, offset += 2) {
+    const s = Math.max(-1, Math.min(1, pcm[i]));
+    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+
+  return new Blob([view], { type: "audio/wav" });
+}
+
+async function startVoiceRecord() {
+  if (voiceState === "recording") return;
+  if (isGenerating) {
+    voiceStatus.textContent = "正在生成回答，请稍候...";
+    return;
+  }
   if (!navigator.mediaDevices || !window.MediaRecorder) {
     alert("当前浏览器不支持录音，请换 Chrome/Edge");
     return;
   }
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    mediaRecorder = new MediaRecorder(stream);
+    mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    mediaRecorder = new MediaRecorder(mediaStream);
     chunks = [];
-    isRecording = true;
 
     mediaRecorder.ondataavailable = (e) => {
       if (e.data.size > 0) chunks.push(e.data);
     };
 
     mediaRecorder.onstop = async () => {
-      isRecording = false;
-      stream.getTracks().forEach((t) => t.stop());
-      const blob = new Blob(chunks, { type: "audio/webm" });
+      if (mediaStream) {
+        mediaStream.getTracks().forEach((t) => t.stop());
+        mediaStream = null;
+      }
+      mediaRecorder = null;
+
+      const webmBlob = new Blob(chunks, { type: "audio/webm" });
+      chunks = [];
+
+      if (recCancelled) {
+        voiceState = "idle";
+        voiceStatus.textContent = "";
+        voiceAreaText.textContent = "按住说话，松手自动发送";
+        voiceAreaSub.textContent = "上滑取消";
+        return;
+      }
+
+      if (!webmBlob.size) {
+        voiceState = "idle";
+        voiceStatus.textContent = "未录到声音";
+        voiceAreaText.textContent = "按住说话，松手自动发送";
+        voiceAreaSub.textContent = "上滑取消";
+        return;
+      }
+
+      let wavBlob;
+      try {
+        const arrayBuffer = await webmBlob.arrayBuffer();
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+        wavBlob = audioBufferToWav(audioBuffer, 16000);
+        audioCtx.close();
+      } catch (e) {
+        console.warn("decode to wav failed", e);
+        voiceState = "idle";
+        voiceStatus.textContent = "录音格式转换失败";
+        voiceAreaText.textContent = "按住说话，松手自动发送";
+        voiceAreaSub.textContent = "上滑取消";
+        return;
+      }
+
+      const audioUrl = URL.createObjectURL(wavBlob);
+      const { asrEl } = addAudioMsg(audioUrl, "识别中...");
+
+      voiceState = "uploading";
+      voiceStatus.textContent = "识别中...";
+      voiceAreaText.textContent = "识别中...";
+      voiceAreaSub.textContent = "请稍候";
+
       const form = new FormData();
-      form.append("file", blob, "record.webm");
-      setStatus("本地 ASR 识别中，请稍候...");
+      form.append("file", wavBlob, "record.wav");
+
       try {
         const res = await fetch(`${API_BASE}/asr`, { method: "POST", body: form });
-        if (!res.ok) throw new Error(friendlyError(res.status));
+        if (!res.ok) {
+          let detail = friendlyError(res.status);
+          try {
+            const errData = await res.json();
+            detail = errData.detail || detail;
+          } catch (e) {}
+          throw new Error(detail);
+        }
         const data = await res.json();
-        chatInput.value = data.text || "";
-        setStatus("本地 ASR 识别完成");
+        const text = (data.text || "").trim();
+
+        asrEl.classList.remove("pending");
+        asrEl.textContent = text ? `识别文字：${text}` : "未识别到内容";
+        voiceStatus.textContent = "";
+        voiceAreaText.textContent = "按住说话，松手自动发送";
+        voiceAreaSub.textContent = "上滑取消";
+
+        voiceState = "idle";
+
+        if (text) {
+          await saveMessage("user", text);
+          await handleSendText(text, true);
+        }
       } catch (err) {
-        setStatus(err.message || "语音识别失败，请稍后重试");
+        asrEl.classList.remove("pending");
+        asrEl.textContent = `识别失败：${err.message || "请稍后重试"}`;
+        voiceState = "idle";
+        voiceStatus.textContent = "";
+        voiceAreaText.textContent = "按住说话，松手自动发送";
+        voiceAreaSub.textContent = "上滑取消";
       }
     };
 
     mediaRecorder.start();
-    setStatus("正在录音（再点一次结束）...");
+    voiceState = "recording";
+    recCancelled = false;
+    voiceAreaText.textContent = "正在录音... 松手发送";
+    voiceAreaSub.textContent = "上滑取消";
+    voiceStatus.textContent = "";
   } catch (err) {
-    isRecording = false;
-    setStatus("麦克风不可用，请检查权限");
+    voiceState = "idle";
+    voiceStatus.textContent = "麦克风不可用";
+    voiceAreaText.textContent = "按住说话，松手自动发送";
+    voiceAreaSub.textContent = "上滑取消";
   }
 }
 
-document.getElementById("voiceBtn").onclick = async () => {
-  if (isGenerating) {
-    setStatus("正在生成回答，请稍后再使用语音");
-    return;
-  }
-  if (isRecording && mediaRecorder && mediaRecorder.state === "recording") {
+function stopVoiceRecord() {
+  if (mediaRecorder && mediaRecorder.state === "recording") {
     mediaRecorder.stop();
-    return;
   }
-  const browserText = await recognizeWithBrowser();
-  if (browserText) {
-    chatInput.value = browserText;
-    setStatus("浏览器识别完成");
-    return;
-  }
-  setStatus("浏览器识别不可用，切换本地 ASR 录音...");
-  await recordAndSendToASR();
-};
+}
 
-// ===== 发送 =====
-document.getElementById("chatBtn").onclick = async () => {
+if (voiceRecordArea) {
+  voiceRecordArea.addEventListener("pointerdown", (e) => {
+    if (voiceState === "uploading") {
+      voiceStatus.textContent = "识别中，请稍候...";
+      return;
+    }
+    recPressed = true;
+    recCancelled = false;
+    recStartY = e.clientY;
+    voiceRecordArea.classList.add("pressing");
+    try { voiceRecordArea.setPointerCapture(e.pointerId); } catch (err) {}
+    startVoiceRecord();
+  });
+
+  voiceRecordArea.addEventListener("pointermove", (e) => {
+    if (!recPressed || voiceState !== "recording") return;
+    const dy = e.clientY - recStartY;
+    if (dy < -CANCEL_MOVE_PX) {
+      if (!recCancelled) {
+        recCancelled = true;
+        voiceAreaText.textContent = "松开取消";
+        voiceAreaSub.textContent = "不发送";
+      }
+    } else if (recCancelled && dy > -CANCEL_MOVE_PX / 2) {
+      recCancelled = false;
+      voiceAreaText.textContent = "正在录音... 松手发送";
+      voiceAreaSub.textContent = "上滑取消";
+    }
+  });
+
+  const finishRecord = () => {
+    if (!recPressed) return;
+    recPressed = false;
+    voiceRecordArea.classList.remove("pressing");
+    stopVoiceRecord();
+  };
+
+  voiceRecordArea.addEventListener("pointerup", finishRecord);
+  voiceRecordArea.addEventListener("pointercancel", () => {
+    recCancelled = true;
+    finishRecord();
+  });
+}
+
+/* ===== 发送核心 ===== */
+async function handleSendText(rawText, skipUserBubble = false) {
+  if (isGenerating) return;
+  let text = (rawText || "").trim();
+  if (!text) return;
+
+  await ensureConversation();
+  exitSelectionMode();
+
+  if (/天气/.test(text) && !/北京|上海|广州|深圳|武汉|成都|杭州|南京|郑州|长沙|重庆|西安/.test(text)) {
+    setStatus("正在获取当前位置...");
+    const city = await getCurrentCity();
+    setStatus("");
+    if (city) text = `${city}${text}`;
+  }
+
+  if (!skipUserBubble) {
+    const uid = await saveMessage("user", text);
+    addMsg("user", text, uid);
+    await loadConversations();
+  }
+
+  chatInput.value = "";
+  await sendChatStream(text);
+}
+
+chatBtn.onclick = async () => {
   if (isGenerating) {
     setStatus("正在生成回答，请稍候...");
     return;
@@ -871,22 +1245,7 @@ document.getElementById("chatBtn").onclick = async () => {
   }
 
   if (!text) return;
-
-  if (/天气/.test(text) && !/北京|上海|广州|深圳|武汉|成都|杭州|南京|郑州|长沙|重庆|西安/.test(text)) {
-    setStatus("正在获取当前位置...");
-    const city = await getCurrentCity();
-    setStatus("");
-    if (city) {
-      text = `${city}${text}`;
-      chatInput.value = text;
-    }
-  }
-
-  const uid = await saveMessage("user", text);
-  addMsg("user", text, uid);
-  await loadConversations();
-  chatInput.value = "";
-  await sendChatStream(text);
+  await handleSendText(text);
 };
 
 async function sendChatStream(content) {
@@ -956,6 +1315,6 @@ document.getElementById("stopSpeakBtn").onclick = () => speechSynthesis.cancel()
 chatInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
-    document.getElementById("chatBtn").click();
+    chatBtn.click();
   }
 });

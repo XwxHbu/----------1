@@ -74,8 +74,8 @@
         <div class="modal-box">
           <h3>选择分享方式</h3>
           <div class="share-method-list">
-            <button id="shareCopyGenericBtn" class="action-btn">复制为通用对话文本</button>
-            <button id="shareGenerateLinkBtn" class="action-btn">生成分享链接</button>
+            <button id="shareCopyGenericBtn" class="action-btn">复制为通用对话文本（可粘贴给其他大模型）</button>
+            <button id="shareGenerateLinkBtn" class="action-btn">生成分享链接（本地）</button>
           </div>
           <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:10px;">
             <button id="cancelShareBtn" class="ghost">取消</button>
@@ -109,8 +109,27 @@
       <footer class="composer">
         <button class="icon-btn" id="imageEntryBtn" title="拍照或上传图片">📷</button>
         <input type="file" id="imageInput" accept="image/*" hidden>
-        <button class="icon-btn" id="voiceBtn" title="语音输入">🎤</button>
-        <textarea id="chatInput" rows="1" placeholder="输入问题，或使用左侧按钮"></textarea>
+
+        <button class="icon-btn" id="modeToggleBtn" title="切换文字/语音输入">🎤</button>
+
+        <div class="input-area">
+          <div id="textModeArea" class="text-mode-area">
+            <textarea id="chatInput" rows="1"
+              placeholder="长按此处语音转文字"></textarea>
+            <div id="voiceHint" class="voice-hint hidden">
+              <span id="voiceHintText">长按语音转文字</span>
+            </div>
+          </div>
+
+          <div id="voiceModeArea" class="voice-mode-area hidden">
+            <button id="voiceRecordArea" class="voice-record-area">
+              <span id="voiceAreaText">按住说话，松手自动发送</span>
+              <span id="voiceAreaSub">上滑取消</span>
+            </button>
+            <div id="voiceStatus" class="voice-status"></div>
+          </div>
+        </div>
+
         <button class="send-btn" id="chatBtn">发送</button>
       </footer>
 
