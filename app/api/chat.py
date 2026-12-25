@@ -11,13 +11,14 @@ router = APIRouter()
 class ChatRequest(BaseModel):
     messages: list[dict]
     record_id: int | None = None
+    use_cloud: bool | None = None
 
 
 @router.post("/chat")
 async def chat(req: ChatRequest, llm_router=Depends(get_router)):
     agent = AgentService(llm_router)
     try:
-        return await agent.run(req.messages)
+        return await agent.run(req.messages, use_cloud=req.use_cloud)
     except HTTPException:
         raise
     except Exception as e:
@@ -31,7 +32,7 @@ async def chat_stream(req: ChatRequest, llm_router=Depends(get_router)):
 
     async def gen():
         try:
-            async for chunk in agent.run_stream(req.messages):
+            async for chunk in agent.run_stream(req.messages, use_cloud=req.use_cloud):
                 yield chunk
         except HTTPException as e:
             yield e.detail or "当前服务繁忙，请稍后重试"

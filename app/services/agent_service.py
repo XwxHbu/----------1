@@ -26,10 +26,9 @@ class AgentService:
             ),
         }
 
-    async def _handle_tools(self, payload: dict, full_messages: list[dict]):
-        result = await self.router.chat(payload, stream=False)
+    async def _handle_tools(self, payload: dict, full_messages: list[dict], use_cloud: bool | None):
+        result = await self.router.chat(payload, stream=False, use_cloud=use_cloud)
         choice = result["choices"][0]["message"]
-
         if not choice.get("tool_calls"):
             return False, choice
 
@@ -47,7 +46,7 @@ class AgentService:
                 })
         return True, None
 
-    async def run(self, messages: list[dict]) -> dict:
+    async def run(self, messages: list[dict], use_cloud: bool | None = None) -> dict:
         full_messages = [self._build_system()] + messages
         payload = {
             "model": self.router.cfg.cloud_model,
@@ -55,14 +54,14 @@ class AgentService:
             "tools": TOOL_SCHEMAS,
             "tool_choice": "auto",
         }
-        called, choice = await self._handle_tools(payload, full_messages)
+        called, choice = await self._handle_tools(payload, full_messages, use_cloud)
         if called:
             payload["messages"] = full_messages
-            result = await self.router.chat(payload, stream=False)
+            result = await self.router.chat(payload, stream=False, use_cloud=use_cloud)
             return result["choices"][0]["message"]
         return choice
 
-    async def run_stream(self, messages: list[dict]):
+    async def run_stream(self, messages: list[dict], use_cloud: bool | None = None):
         full_messages = [self._build_system()] + messages
         payload = {
             "model": self.router.cfg.cloud_model,
@@ -70,19 +69,12 @@ class AgentService:
             "tools": TOOL_SCHEMAS,
             "tool_choice": "auto",
         }
-        called, choice = await self._handle_tools(payload, full_messages)
+        called, _ = await self._handle_tools(payload, full_messages, use_cloud)
 
-        if called:
-            stream_payload = {
-                "model": self.router.cfg.cloud_model,
-                "messages": full_messages,
-                "stream": True,
-            }
-            async for chunk in self.router.chat_stream(stream_payload):
-                yield chunk
-            return
-
-        # 没触发工具：首次结果已经是完整回答，逐字吐出，避免二次请求触发 429
-        content = (choice or {}).get("content") or ""
-        for ch in content:
-            yield ch
+        stream_payload = {
+            "model": self.router.cfg.cloud_model,
+            "messages": full_messages,
+            "stream": True,
+        }
+        async for chunk in self.router.chat_stream(stream_payload, use_cloud=use_cloud):
+            yield chunk

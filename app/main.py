@@ -1,19 +1,25 @@
-"""FastAPI 入口：运行本文件即可同时启动主服务和本地 ASR 服务"""
+"""FastAPI 入口：在 IDE 中直接点击运行本文件即可启动主服务 + 本地 ASR"""
+import os
 import socket
+import sys
 import threading
 import time
-import uvicorn
 from contextlib import asynccontextmanager
 from pathlib import Path
+
+# 确保项目根目录在 sys.path 中，IDE 直接运行 app/main.py 时也能导入 app 包
+BASE_DIR = Path(__file__).resolve().parents[1]
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+
+import uvicorn
 from fastapi import FastAPI, HTTPException
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
 from app.core.exceptions import http_exception_handler
 from app.api import chat, records, vision, asr
 from app.db.database import init_db
-from app.models.diagnosis import DiagnosisRecord  # noqa: F401
-from app.models.message import ChatMessage        # noqa: F401
-from app.models.conversation import Conversation  # noqa: F401
 
 
 @asynccontextmanager
@@ -30,16 +36,16 @@ app.include_router(records.router, tags=["records"])
 app.include_router(vision.router, tags=["vision"])
 app.include_router(asr.router, tags=["asr"])
 
-FRONTEND_DIR = Path(__file__).resolve().parents[1] / "frontend"
+FRONTEND_DIR = BASE_DIR / "frontend"
 if FRONTEND_DIR.exists():
-    app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
+    app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
 
     @app.get("/")
     def index():
         return FileResponse(FRONTEND_DIR / "index.html")
 
 
-def wait_port(port: int, timeout: int = 60) -> bool:
+def wait_port(port: int, timeout: int = 90) -> bool:
     start = time.time()
     while time.time() - start < timeout:
         with socket.socket() as s:
@@ -51,12 +57,6 @@ def wait_port(port: int, timeout: int = 60) -> bool:
 
 def start_asr_background():
     """后台线程启动本地 ASR 服务（app.tools.asr_cli:app，端口 7861）"""
-    import importlib.util
-
-    if importlib.util.find_spec("app.tools.asr_cli") is None:
-        print("[ASR] 未找到 app.tools.asr_cli，/asr 接口将不可用")
-        return
-
     def run():
         try:
             uvicorn.run(
@@ -71,15 +71,25 @@ def start_asr_background():
     t = threading.Thread(target=run, daemon=True)
     t.start()
 
-    if wait_port(7861):
+    if wait_port(7861, timeout=90):
         print("[ASR] 本地 ASR 服务已就绪")
     else:
         print("[ASR] 本地 ASR 服务启动超时，/asr 将不可用")
 
 
-if __name__ == "__main__":
+def main():
+    # 清理可能残留的环境变量覆盖
+    os.environ.pop("LOCAL_ASR_BASE", None)
+
     start_asr_background()
+
     print("主服务: http://127.0.0.1:8003")
     print("接口文档: http://127.0.0.1:8003/docs")
     print("前端页面: http://127.0.0.1:8003/")
-    uvicorn.run("app.main:app", host="127.0.0.1", port=8003, reload=False)
+
+    # 使用 app 对象启动，避免 IDE 直接运行时模块导入路径问题
+    uvicorn.run(app, host="127.0.0.1", port=8003, reload=False)
+
+
+if __name__ == "__main__":
+    main()
