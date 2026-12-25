@@ -10,11 +10,16 @@ from app.services import db_service
 
 router = APIRouter()
 
+NOISE_PATTERNS = [
+    r"^\s*\d+[\.、]\s*(分析|判断|描述|制定|格式化|总结|输出|用户要求)",
+    r"^\s*(格式化输出|用户要求|最终输出|输出格式|总结)\s*[:：]?",
+]
+
 
 def _clean(v: str) -> str:
     v = (v or "").strip()
     v = re.sub(r"[*#>`]+", "", v)
-    v = re.sub(r"^[<>＜＞\-\s\d\.、]+", "", v)
+    v = re.sub(r"^[<>＜＞\-\s]+", "", v)
     v = re.sub(r"[<>＜＞\s]+$", "", v)
     v = re.sub(r"\\n", "\n", v)
     return v.strip()
@@ -40,7 +45,13 @@ def _parse_fields(desc: str) -> dict:
             m = re.search(pattern, text, re.S)
             if m:
                 val = _clean(m.group(1))
-                val = re.sub(r"\n{2,}", "\n", val)
+                # 过滤掉思考过程段落
+                val_lines = []
+                for line in val.splitlines():
+                    if any(re.search(p, line) for p in NOISE_PATTERNS):
+                        continue
+                    val_lines.append(line)
+                val = "\n".join(val_lines).strip()
                 if val:
                     return val
         return ""
@@ -49,31 +60,31 @@ def _parse_fields(desc: str) -> dict:
     symptoms = extract(labels["symptoms"])
     treatment = extract(labels["treatment"])
 
-    # 从 reasoning 的“格式化输出”或“最终输出”段落里取三行
+    # 从 reasoning 的“格式化输出/最终输出/结论”段落里再提取一次
     if not disease and not symptoms and not treatment:
         m = re.search(r"(?:格式化输出|最终输出|输出格式|结论)[:：]?\s*(.+)$", text, re.S | re.I)
         if m:
             sub = m.group(1)
-            disease = extract(labels["disease"]) or ""
-            symptoms = extract(labels["symptoms"]) or ""
-            treatment = extract(labels["treatment"]) or ""
-            if not disease:
-                dm = re.search(r"病害名称\s*[:：]\s*(.+)", sub)
-                if dm:
-                    disease = _clean(dm.group(1).splitlines()[0])
-            if not symptoms:
-                sm = re.search(r"症状\s*[:：]\s*(.+)", sub)
-                if sm:
-                    symptoms = _clean(sm.group(1).splitlines()[0])
-            if not treatment:
-                tm = re.search(r"(?:用药方案|方案|常用药剂)\s*[:：]\s*(.+)", sub)
-                if tm:
-                    treatment = _clean(tm.group(1).splitlines()[0])
+            dm = re.search(r"病害名称\s*[:：]\s*(.+)", sub)
+            sm = re.search(r"症状\s*[:：]\s*(.+)", sub)
+            tm = re.search(r"(?:用药方案|方案|常用药剂)\s*[:：]\s*(.+)", sub)
+            if dm:
+                disease = _clean(dm.group(1).splitlines()[0])
+            if sm:
+                symptoms = _clean(sm.group(1).splitlines()[0])
+            if tm:
+                treatment = _clean(tm.group(1).splitlines()[0])
 
+    # 仍为空时，过滤思考编号行后取第一行
     if not disease and not symptoms and not treatment:
-        lines = [l.strip() for l in text.splitlines() if l.strip()]
-        # 过滤掉思考过程的编号行
-        lines = [l for l in lines if not re.match(r"^\d+[\.、]", l)]
+        lines = []
+        for l in text.splitlines():
+            l = l.strip()
+            if not l:
+                continue
+            if any(re.search(p, l) for p in NOISE_PATTERNS):
+                continue
+            lines.append(l)
         if lines:
             disease = _clean(lines[0])[:80]
             symptoms = _clean("\n".join(lines[1:]))[:300]
