@@ -1,32 +1,35 @@
 const API_BASE = "";
-const chatBox = document.getElementById("chatBox");
-const chatInput = document.getElementById("chatInput");
-const statusText = document.getElementById("statusText");
-const previewBar = document.getElementById("previewBar");
-const imagePreview = document.getElementById("imagePreview");
-const previewName = document.getElementById("previewName");
-const imageActionModal = document.getElementById("imageActionModal");
-const cameraModal = document.getElementById("cameraModal");
-const cameraVideo = document.getElementById("cameraVideo");
-const imageInput = document.getElementById("imageInput");
-const recordList = document.getElementById("recordList");
-const exportModal = document.getElementById("exportModal");
-const shareModal = document.getElementById("shareModal");
-const importModal = document.getElementById("importModal");
-const importText = document.getElementById("importText");
-const importFile = document.getElementById("importFile");
-const selectionBar = document.getElementById("selectionBar");
-const selectionCount = document.getElementById("selectionCount");
-const modeToggleBtn = document.getElementById("modeToggleBtn");
-const voiceStatus = document.getElementById("voiceStatus");
-const voiceHint = document.getElementById("voiceHint");
-const voiceHintText = document.getElementById("voiceHintText");
-const textModeArea = document.getElementById("textModeArea");
-const voiceModeArea = document.getElementById("voiceModeArea");
-const voiceRecordArea = document.getElementById("voiceRecordArea");
-const voiceAreaText = document.getElementById("voiceAreaText");
-const voiceAreaSub = document.getElementById("voiceAreaSub");
-const chatBtn = document.getElementById("chatBtn");
+const $ = (id) => document.getElementById(id);
+
+const chatBox = $("chatBox");
+const chatInput = $("chatInput");
+const statusText = $("statusText");
+const previewBar = $("previewBar");
+const imagePreview = $("imagePreview");
+const previewName = $("previewName");
+const imageActionModal = $("imageActionModal");
+const cameraModal = $("cameraModal");
+const cameraVideo = $("cameraVideo");
+const imageInput = $("imageInput");
+const recordList = $("recordList");
+const exportModal = $("exportModal");
+const shareModal = $("shareModal");
+const importModal = $("importModal");
+const importText = $("importText");
+const importFile = $("importFile");
+const selectionBar = $("selectionBar");
+const selectionCount = $("selectionCount");
+const modeToggleBtn = $("modeToggleBtn");
+const voiceStatus = $("voiceStatus");
+const voiceHint = $("voiceHint");
+const voiceHintText = $("voiceHintText");
+const textModeArea = $("textModeArea");
+const voiceModeArea = $("voiceModeArea");
+const voiceRecordArea = $("voiceRecordArea");
+const voiceAreaText = $("voiceAreaText");
+const voiceAreaSub = $("voiceAreaSub");
+const chatBtn = $("chatBtn");
+const smartSearchBtn = $("smartSearchBtn");
 
 let lastAnswer = "";
 let pendingImage = null;
@@ -40,11 +43,11 @@ let chunks = [];
 let currentConversationId = null;
 let currentConversationTitle = "会话";
 let selectionMode = null;
+let smartSearchOn = false; // 默认本地，点击开启云端
 
 let typeQueue = [];
 let typing = false;
 
-/* 文字模式：长按输入框语音转文字（不自动发送） */
 let holdTimer = null;
 let holdActive = false;
 let holdCancelled = false;
@@ -54,7 +57,6 @@ let holdTranscript = "";
 const LONG_PRESS_MS = 350;
 const CANCEL_MOVE_PX = 60;
 
-/* 语音模式：按住录音，松手发送，上滑取消 */
 let recPressed = false;
 let recCancelled = false;
 let recStartY = 0;
@@ -63,10 +65,18 @@ function stripBrackets(title) {
   return String(title || "会话").replace(/[\(（][^\)）]*[\)）]/g, "").trim() || "会话";
 }
 
+function fileToDataURL(file) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => resolve("");
+    reader.readAsDataURL(file);
+  });
+}
+
 function startTyping(bubble) {
   if (typing) return;
   typing = true;
-
   function tick() {
     if (!typeQueue.length) {
       typing = false;
@@ -167,7 +177,7 @@ function addAudioMsg(audioUrl, initialText = "识别中...") {
 }
 
 function setStatus(text) {
-  statusText.textContent = text || "";
+  if (statusText) statusText.textContent = text || "";
 }
 
 function friendlyError(status) {
@@ -178,18 +188,8 @@ function friendlyError(status) {
 
 function clearPreview() {
   pendingImage = null;
-  imageInput.value = "";
-  previewBar.classList.add("hidden");
-}
-
-
-function fileToDataURL(file) {
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => resolve("");
-    reader.readAsDataURL(file);
-  });
+  if (imageInput) imageInput.value = "";
+  if (previewBar) previewBar.classList.add("hidden");
 }
 
 function escapeHtml(s) {
@@ -211,13 +211,22 @@ function resetChatBox() {
   exitSelectionMode();
 }
 
-/* ===== 选择模式 ===== */
+// ===== 智能搜索开关 =====
+if (smartSearchBtn) {
+  smartSearchBtn.onclick = () => {
+    smartSearchOn = !smartSearchOn;
+    smartSearchBtn.classList.toggle("active", smartSearchOn);
+    setStatus(smartSearchOn ? "已开启智能搜索（云端模型）" : "已切换本地模型");
+  };
+}
+
+// ===== 选择模式 =====
 function enterSelectionMode(mode) {
   selectionMode = mode;
   chatBox.classList.add("selecting");
   selectionBar.classList.remove("hidden");
-  document.getElementById("exportSelectedBtn").style.display = mode === "export" ? "" : "none";
-  document.getElementById("shareSelectedBtn").style.display = mode === "share" ? "" : "none";
+  $("exportSelectedBtn").style.display = mode === "export" ? "" : "none";
+  $("shareSelectedBtn").style.display = mode === "share" ? "" : "none";
   chatBox.querySelectorAll(".msg-check").forEach((c) => (c.checked = true));
   updateSelectionCount();
 }
@@ -234,17 +243,15 @@ function updateSelectionCount() {
   selectionCount.textContent = `已选 ${checked}/${total} 条`;
 }
 
-document.getElementById("selectAllBtn").onclick = () => {
+$("selectAllBtn").onclick = () => {
   chatBox.querySelectorAll(".msg-check").forEach((c) => (c.checked = true));
   updateSelectionCount();
 };
-
-document.getElementById("selectNoneBtn").onclick = () => {
+$("selectNoneBtn").onclick = () => {
   chatBox.querySelectorAll(".msg-check").forEach((c) => (c.checked = false));
   updateSelectionCount();
 };
-
-document.getElementById("cancelSelectionBtn").onclick = exitSelectionMode;
+$("cancelSelectionBtn").onclick = exitSelectionMode;
 
 function getSelectedMessageObjects() {
   return Array.from(chatBox.querySelectorAll(".msg-check:checked"))
@@ -256,16 +263,16 @@ function getSelectedMessageObjects() {
     .filter((m) => m.content);
 }
 
-document.getElementById("exportSelectedBtn").onclick = () => {
+$("exportSelectedBtn").onclick = () => {
   if (!getSelectedMessageObjects().length) return alert("请至少选择一条消息");
   exportModal.classList.remove("hidden");
 };
-document.getElementById("shareSelectedBtn").onclick = () => {
+$("shareSelectedBtn").onclick = () => {
   if (!getSelectedMessageObjects().length) return alert("请至少选择一条消息");
   shareModal.classList.remove("hidden");
 };
 
-/* ===== 会话 ===== */
+// ===== 会话 =====
 async function createConversation(title = "新对话") {
   try {
     const res = await fetch(`${API_BASE}/conversations`, {
@@ -368,11 +375,9 @@ async function deleteConversation(convId) {
   }
 }
 
-/* ===== 导出 ===== */
-document.getElementById("cancelExportBtn").onclick = () => {
-  exportModal.classList.add("hidden");
-};
-document.getElementById("confirmExportBtn").onclick = async () => {
+// ===== 导出 =====
+$("cancelExportBtn").onclick = () => exportModal.classList.add("hidden");
+$("confirmExportBtn").onclick = async () => {
   const fmt = document.querySelector('input[name="exportFmt"]:checked').value;
   const msgs = getSelectedMessageObjects();
   if (!msgs.length) return alert("请至少选择一条消息");
@@ -416,10 +421,8 @@ document.getElementById("confirmExportBtn").onclick = async () => {
   }
 };
 
-/* ===== 分享 ===== */
-document.getElementById("cancelShareBtn").onclick = () => {
-  shareModal.classList.add("hidden");
-};
+// ===== 分享 =====
+$("cancelShareBtn").onclick = () => shareModal.classList.add("hidden");
 
 function buildGenericText() {
   const msgs = getSelectedMessageObjects();
@@ -428,7 +431,7 @@ function buildGenericText() {
     .join("\n\n");
 }
 
-document.getElementById("shareCopyGenericBtn").onclick = async () => {
+$("shareCopyGenericBtn").onclick = async () => {
   const text = buildGenericText();
   if (!text) return alert("请至少选择一条消息");
   try {
@@ -441,7 +444,7 @@ document.getElementById("shareCopyGenericBtn").onclick = async () => {
   }
 };
 
-document.getElementById("shareGenerateLinkBtn").onclick = async () => {
+$("shareGenerateLinkBtn").onclick = async () => {
   const msgs = getSelectedMessageObjects();
   if (!msgs.length) return alert("请至少选择一条消息");
 
@@ -463,15 +466,13 @@ document.getElementById("shareGenerateLinkBtn").onclick = async () => {
   }
 };
 
-/* ===== 导入 ===== */
-document.getElementById("importBtn").onclick = () => {
+// ===== 导入 =====
+$("importBtn").onclick = () => {
   importText.value = "";
   if (importFile) importFile.value = "";
   importModal.classList.remove("hidden");
 };
-document.getElementById("cancelImportBtn").onclick = () => {
-  importModal.classList.add("hidden");
-};
+$("cancelImportBtn").onclick = () => importModal.classList.add("hidden");
 
 if (importFile) {
   importFile.onchange = (e) => {
@@ -544,7 +545,7 @@ function parseImportText(text) {
   return { title: "导入对话", messages };
 }
 
-document.getElementById("confirmImportBtn").onclick = async () => {
+$("confirmImportBtn").onclick = async () => {
   const parsed = parseImportText(importText.value);
   if (!parsed || !parsed.messages.length) {
     return alert("无法解析导入内容，请选择 JSON 文件或粘贴“用户：/助手：”格式文本");
@@ -608,7 +609,6 @@ async function selectConversation(convId) {
         continue;
       }
       if (m.image_url && m.image_url.startsWith("blob:")) {
-        // 旧记录 blob 已失效，跳过图片与 [图片] 占位，仅保留有效文字
         if (m.content && m.content !== "[图片]") {
           addMsg(m.role === "user" ? "user" : "assistant", m.content, m.id);
         }
@@ -672,15 +672,15 @@ window.addEventListener("DOMContentLoaded", async () => {
   if (!currentConversationId) await loadLatestConversation();
 });
 
-document.getElementById("newChatBtn").onclick = async () => {
+$("newChatBtn").onclick = async () => {
   await createConversation();
   resetChatBox();
   await loadConversations();
 };
 
-document.getElementById("refreshRecordsBtn").onclick = loadConversations;
+$("refreshRecordsBtn").onclick = loadConversations;
 
-document.getElementById("clearHistoryBtn").onclick = async () => {
+$("clearHistoryBtn").onclick = async () => {
   if (!confirm("确定清空当前对话显示？")) return;
   currentConversationId = null;
   currentConversationTitle = "会话";
@@ -688,7 +688,7 @@ document.getElementById("clearHistoryBtn").onclick = async () => {
   await loadConversations();
 };
 
-/* ===== 定位 ===== */
+// ===== 定位 =====
 async function getCurrentCity() {
   if (!navigator.geolocation) return null;
   return new Promise((resolve) => {
@@ -712,18 +712,14 @@ async function getCurrentCity() {
   });
 }
 
-/* ===== 图片入口 ===== */
-document.getElementById("imageEntryBtn").onclick = () => {
-  imageActionModal.classList.remove("hidden");
-};
-document.getElementById("closeActionModalBtn").onclick = () => {
-  imageActionModal.classList.add("hidden");
-};
-document.getElementById("chooseUploadBtn").onclick = () => {
+// ===== 图片入口 =====
+$("imageEntryBtn").onclick = () => imageActionModal.classList.remove("hidden");
+$("closeActionModalBtn").onclick = () => imageActionModal.classList.add("hidden");
+$("chooseUploadBtn").onclick = () => {
   imageActionModal.classList.add("hidden");
   imageInput.click();
 };
-document.getElementById("chooseCameraBtn").onclick = async () => {
+$("chooseCameraBtn").onclick = async () => {
   imageActionModal.classList.add("hidden");
   await openCamera();
 };
@@ -736,9 +732,9 @@ imageInput.addEventListener("change", (e) => {
   previewName.textContent = file.name;
   previewBar.classList.remove("hidden");
 });
-document.getElementById("clearPreviewBtn").onclick = clearPreview;
+$("clearPreviewBtn").onclick = clearPreview;
 
-/* ===== 摄像头 ===== */
+// ===== 摄像头 =====
 async function openCamera() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     alert("当前浏览器不支持摄像头，请改用上传图片");
@@ -766,9 +762,9 @@ function closeCamera() {
   cameraModal.classList.add("hidden");
   setStatus("");
 }
-document.getElementById("closeCameraBtn").onclick = closeCamera;
+$("closeCameraBtn").onclick = closeCamera;
 
-document.getElementById("captureBtn").onclick = () => {
+$("captureBtn").onclick = () => {
   if (!cameraVideo.videoWidth) return;
   const canvas = document.createElement("canvas");
   canvas.width = cameraVideo.videoWidth;
@@ -786,7 +782,7 @@ document.getElementById("captureBtn").onclick = () => {
   }, "image/jpeg", 0.9);
 };
 
-/* ===== 文字/语音模式切换 ===== */
+// ===== 输入模式切换 =====
 function setInputMode(mode) {
   inputMode = mode;
   if (mode === "voice") {
@@ -808,7 +804,7 @@ modeToggleBtn.onclick = () => {
   setInputMode(inputMode === "text" ? "voice" : "text");
 };
 
-/* ===== 文字模式：输入框长按语音转文字（不自动发送） ===== */
+// ===== 文字模式：长按语音转文字 =====
 function showVoiceHint(text) {
   if (!voiceHint || !voiceHintText) return;
   voiceHintText.textContent = text;
@@ -859,7 +855,6 @@ async function beginHoldRecognition() {
   holdRecognition.onend = () => {
     holdActive = false;
     hideVoiceHint();
-    // 若用户已松手（不是长按中），确保提示消失、文字保留
     if (!holdCancelled && holdTranscript) {
       chatInput.value = holdTranscript;
     }
@@ -878,9 +873,7 @@ function endHoldRecognition() {
     clearTimeout(holdTimer);
     holdTimer = null;
   }
-
   hideVoiceHint();
-
   if (holdRecognition) {
     try { holdRecognition.stop(); } catch (e) {}
     holdRecognition = null;
@@ -946,7 +939,6 @@ function endHoldRecognition() {
     }
 
     endHoldRecognition();
-    // 关键：松手后立即隐藏提示，并把已识别文字保留在输入框
     hideVoiceHint();
     if (holdTranscript) chatInput.value = holdTranscript;
   };
@@ -958,12 +950,11 @@ function endHoldRecognition() {
   });
 })();
 
-/* ===== 语音模式：按住录音，松手自动发送，上滑取消 ===== */
+// ===== 语音模式 =====
 function audioBufferToWav(buffer, sampleRate = 16000) {
   const numChannels = 1;
   const length = Math.floor(buffer.duration * sampleRate);
   const src = buffer.getChannelData(0);
-
   const pcm = new Float32Array(length);
   const ratio = buffer.sampleRate / sampleRate;
   for (let i = 0; i < length; i++) {
@@ -972,7 +963,6 @@ function audioBufferToWav(buffer, sampleRate = 16000) {
 
   const wavBuffer = new ArrayBuffer(44 + pcm.length * 2);
   const view = new DataView(wavBuffer);
-
   function writeString(offset, str) {
     for (let i = 0; i < str.length; i++) {
       view.setUint8(offset + i, str.charCodeAt(i));
@@ -1173,7 +1163,7 @@ if (voiceRecordArea) {
   });
 }
 
-/* ===== 发送核心 ===== */
+// ===== 发送核心 =====
 async function handleSendText(rawText, skipUserBubble = false) {
   if (isGenerating) return;
   let text = (rawText || "").trim();
@@ -1226,6 +1216,7 @@ chatBtn.onclick = async () => {
 
     const form = new FormData();
     form.append("file", file);
+    form.append("use_cloud", smartSearchOn ? "true" : "false");
     setStatus("识别叶片中...");
     isGenerating = true;
 
@@ -1292,7 +1283,10 @@ async function sendChatStream(content) {
     const res = await fetch(`${API_BASE}/chat/stream`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: [{ role: "user", content }] }),
+      body: JSON.stringify({
+        messages: [{ role: "user", content }],
+        use_cloud: smartSearchOn,
+      }),
     });
     if (!res.ok) throw new Error(friendlyError(res.status));
 
@@ -1330,14 +1324,14 @@ async function sendChatStream(content) {
   }
 }
 
-document.getElementById("speakBtn").onclick = () => {
+$("speakBtn").onclick = () => {
   if (!lastAnswer) return alert("还没有可朗读的回答");
   speechSynthesis.cancel();
   const utter = new SpeechSynthesisUtterance(lastAnswer);
   utter.lang = "zh-CN";
   speechSynthesis.speak(utter);
 };
-document.getElementById("stopSpeakBtn").onclick = () => speechSynthesis.cancel();
+$("stopSpeakBtn").onclick = () => speechSynthesis.cancel();
 
 chatInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) {

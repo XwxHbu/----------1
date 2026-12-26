@@ -114,8 +114,7 @@
 
         <div class="input-area">
           <div id="textModeArea" class="text-mode-area">
-            <textarea id="chatInput" rows="1"
-              placeholder="长按此处语音转文字"></textarea>
+            <textarea id="chatInput" rows="1" placeholder="长按此处语音转文字"></textarea>
             <div id="voiceHint" class="voice-hint hidden">
               <span id="voiceHintText">长按语音转文字</span>
             </div>
@@ -135,6 +134,13 @@
 
       <div class="status-bar">
         <span id="statusText"></span>
+
+        <!-- 智能搜索胶囊开关 -->
+        <button id="smartSearchBtn" class="smart-search-btn" type="button" title="开启智能搜索使用云端模型，关闭使用本地模型">
+          <span class="smart-icon">🌐</span>
+          <span class="smart-text">智能搜索</span>
+        </button>
+
         <button id="importBtn" class="ghost">导入对话</button>
         <button id="speakBtn" class="ghost">🔊 朗读回答</button>
         <button id="stopSpeakBtn" class="ghost">停止</button>

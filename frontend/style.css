@@ -165,10 +165,7 @@ header p { margin: 4px 0 0; font-size: 13px; color: #5a6b60; }
   gap: 6px;
   min-width: 220px;
 }
-.msg.audio audio {
-  width: 100%;
-  height: 36px;
-}
+.msg.audio audio { width: 100%; height: 36px; }
 .msg.audio .asr-text {
   font-size: 13px;
   color: #2e7d32;
@@ -177,9 +174,7 @@ header p { margin: 4px 0 0; font-size: 13px; color: #5a6b60; }
   border-top: 1px dashed #cfe0d4;
   padding-top: 6px;
 }
-.msg.audio .asr-text.pending {
-  color: #8a9a90;
-}
+.msg.audio .asr-text.pending { color: #8a9a90; }
 
 .selection-bar {
   display: flex;
@@ -224,7 +219,6 @@ header p { margin: 4px 0 0; font-size: 13px; color: #5a6b60; }
   min-width: 0;
   position: relative;
 }
-
 .text-mode-area {
   position: relative;
   flex: 1;
@@ -246,7 +240,6 @@ header p { margin: 4px 0 0; font-size: 13px; color: #5a6b60; }
   touch-action: none;
   cursor: text;
 }
-
 .voice-mode-area {
   flex: 1;
   display: flex;
@@ -271,24 +264,10 @@ header p { margin: 4px 0 0; font-size: 13px; color: #5a6b60; }
   -webkit-user-select: none;
   touch-action: none;
 }
-.voice-record-area #voiceAreaText {
-  font-size: 14px;
-  font-weight: 600;
-}
-.voice-record-area #voiceAreaSub {
-  font-size: 12px;
-  color: #5a6b60;
-}
-.voice-record-area.pressing {
-  background: #d8eadb;
-  border-color: #256628;
-}
-.voice-status {
-  font-size: 12px;
-  color: #6b7c70;
-  min-height: 16px;
-  padding: 2px 6px;
-}
+.voice-record-area #voiceAreaText { font-size: 14px; font-weight: 600; }
+.voice-record-area #voiceAreaSub { font-size: 12px; color: #5a6b60; }
+.voice-record-area.pressing { background: #d8eadb; border-color: #256628; }
+.voice-status { font-size: 12px; color: #6b7c70; min-height: 16px; padding: 2px 6px; }
 
 .voice-hint {
   position: absolute;
@@ -346,6 +325,40 @@ header p { margin: 4px 0 0; font-size: 13px; color: #5a6b60; }
   padding: 6px 4px 0;
 }
 .status-bar span { flex: 1; }
+
+/* 智能搜索胶囊按钮 */
+.smart-search-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 1px solid #d0d7de;
+  background: #fff;
+  color: #1f2a24;
+  font-size: 13px;
+  cursor: pointer;
+  transition: all .15s;
+  white-space: nowrap;
+}
+.smart-search-btn .smart-icon {
+  font-size: 14px;
+  line-height: 1;
+}
+.smart-search-btn:hover {
+  border-color: #b6c2cc;
+}
+.smart-search-btn.active {
+  border: 2px solid #2563eb;
+  background: #eff6ff;
+  color: #2563eb;
+  font-weight: 600;
+}
+.smart-search-btn.active .smart-icon {
+  color: #2563eb;
+}
+
 .ghost {
   border: none;
   background: transparent;
