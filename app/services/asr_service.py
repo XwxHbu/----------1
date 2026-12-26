@@ -1,5 +1,6 @@
-"""语音识别：通过 HTTP 调用本地 NPU ASR 服务，并做农业领域同音纠错"""
+"""语音识别：只走本地常驻 ASR 服务（app.tools.asr_cli）"""
 import httpx
+from fastapi import HTTPException
 from app.config import settings
 
 # 农业领域常见同音误识纠错映射，可按演示话术继续补充
@@ -16,23 +17,27 @@ ASR_CORRECTIONS = {
     "嘧菌脂": "嘧菌酯",
 }
 
-
-def correct_asr_text(text: str) -> str:
-    for wrong, right in ASR_CORRECTIONS.items():
-        text = text.replace(wrong, right)
-    return text
-
-
 class ASRService:
-    async def transcribe(self, audio_bytes: bytes, filename: str = "audio.wav") -> dict:
-        base = settings.local_asr_base.rstrip("/")
-        async with httpx.AsyncClient(timeout=120.0) as client:
-            resp = await client.post(
-                f"{base}/transcribe",
-                files={"file": (filename, audio_bytes, "audio/wav")},
-                data={"language": "Chinese", "max_new_tokens": "512"},
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            raw_text = data.get("text", "")
-            return {"text": correct_asr_text(raw_text), "raw_text": raw_text}
+    async def transcribe(self, audio_bytes: bytes, filename: str = "audio.webm") -> dict:
+        return await self._local_http(audio_bytes, filename)
+
+    async def _local_http(self, audio: bytes, filename: str) -> dict:
+        base = (settings.local_asr_base or "http://127.0.0.1:7861").rstrip("/")
+        url = f"{base}/transcribe"
+        try:
+            async with httpx.AsyncClient(timeout=120) as client:
+                resp = await client.post(
+                    url,
+                    files={"file": (filename, audio, "application/octet-stream")},
+                    data={"language": "Chinese", "max_new_tokens": "512"},
+                )
+        except Exception as e:
+            print(f"[ASR] local request failed: {type(e).__name__}: {e}")
+            raise HTTPException(503, f"本地语音识别服务不可用：{type(e).__name__}: {e}")
+
+        if resp.status_code >= 400:
+            body = resp.text[:300]
+            print(f"[ASR] local error {resp.status_code}: {body}")
+            raise HTTPException(502, f"本地语音识别失败：{body}")
+
+        return resp.json()

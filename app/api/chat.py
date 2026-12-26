@@ -1,11 +1,9 @@
-"""POST /chat"""
-from fastapi import APIRouter, Depends
+"""POST /chat 与 /chat/stream"""
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from sqlmodel import Session
 from app.dependencies import get_router
 from app.services.agent_service import AgentService
-from app.db.database import get_session
-from app.services import db_service
 
 router = APIRouter()
 
@@ -13,13 +11,41 @@ router = APIRouter()
 class ChatRequest(BaseModel):
     messages: list[dict]
     record_id: int | None = None
+    use_cloud: bool | None = None
 
 
 @router.post("/chat")
-async def chat(req: ChatRequest, llm_router=Depends(get_router), session: Session = Depends(get_session)):
+async def chat(req: ChatRequest, llm_router=Depends(get_router)):
     agent = AgentService(llm_router)
-    result = await agent.run(req.messages)
-    user_text = req.messages[-1].get("content", "") if req.messages else ""
-    db_service.add_message(session, req.record_id, "user", str(user_text))
-    db_service.add_message(session, req.record_id, "assistant", result.get("content", ""))
-    return result
+    try:
+        return await agent.run(req.messages, use_cloud=req.use_cloud)
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"[chat] unexpected error: {type(e).__name__}: {e}")
+        raise HTTPException(503, "当前服务繁忙，请稍后重试")
+
+
+@router.post("/chat/stream")
+async def chat_stream(req: ChatRequest, llm_router=Depends(get_router)):
+    agent = AgentService(llm_router)
+
+    async def gen():
+        try:
+            async for chunk in agent.run_stream(req.messages, use_cloud=req.use_cloud):
+                yield chunk
+        except HTTPException as e:
+            yield e.detail or "当前服务繁忙，请稍后重试"
+        except Exception as e:
+            print(f"[chat_stream] error: {type(e).__name__}: {e}")
+            yield "当前服务繁忙，请稍后重试"
+
+    return StreamingResponse(
+        gen(),
+        media_type="text/plain; charset=utf-8",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+    )
