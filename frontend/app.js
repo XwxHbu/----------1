@@ -182,6 +182,16 @@ function clearPreview() {
   previewBar.classList.add("hidden");
 }
 
+
+function fileToDataURL(file) {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => resolve("");
+    reader.readAsDataURL(file);
+  });
+}
+
 function escapeHtml(s) {
   return String(s || "")
     .replace(/&/g, "&amp;")
@@ -590,8 +600,23 @@ async function selectConversation(convId) {
     const list = await res.json();
     resetChatBox();
     for (const m of list) {
-      if (m.image_url) addImageMsg(m.image_url, "历史图片", m.id);
-      if (m.content) addMsg(m.role === "user" ? "user" : "assistant", m.content, m.id);
+      if (m.image_url && m.image_url.startsWith("data:")) {
+        addImageMsg(m.image_url, "历史图片", m.id);
+        if (m.content && m.content !== "[图片]") {
+          addMsg(m.role === "user" ? "user" : "assistant", m.content, m.id);
+        }
+        continue;
+      }
+      if (m.image_url && m.image_url.startsWith("blob:")) {
+        // 旧记录 blob 已失效，跳过图片与 [图片] 占位，仅保留有效文字
+        if (m.content && m.content !== "[图片]") {
+          addMsg(m.role === "user" ? "user" : "assistant", m.content, m.id);
+        }
+        continue;
+      }
+      if (m.content && m.content !== "[图片]") {
+        addMsg(m.role === "user" ? "user" : "assistant", m.content, m.id);
+      }
     }
     const convs = await fetch(`${API_BASE}/conversations`).then((r) => r.json());
     const cur = Array.isArray(convs) ? convs.find((c) => c.id === convId) : null;
@@ -1185,10 +1210,10 @@ chatBtn.onclick = async () => {
 
   if (pendingImage) {
     const file = pendingImage;
-    const previewUrl = URL.createObjectURL(file);
+    const dataUrl = await fileToDataURL(file);
 
-    const msgId = await saveMessage("user", "[图片]", previewUrl);
-    addImageMsg(previewUrl, file.name, msgId);
+    const msgId = await saveMessage("user", "", dataUrl);
+    addImageMsg(dataUrl, file.name, msgId);
 
     if (text) {
       const textId = await saveMessage("user", text);
@@ -1217,9 +1242,11 @@ chatBtn.onclick = async () => {
         await sendChatStream(followUp);
       } else {
         const diagnosisText =
-          `识别结果：${data.disease}\n` +
-          `症状：${data.symptoms}\n` +
-          `方案：${data.treatment}`;
+          (data.disease || data.symptoms || data.treatment)
+            ? `识别结果：${data.disease || "未识别"}\n` +
+              `症状：${data.symptoms || "未识别"}\n` +
+              `方案：${data.treatment || "未识别"}`
+            : (data.description || "未识别到内容");
 
         const bubbleWrap = addMsg("assistant", "", null);
         const bubble = bubbleWrap.innerEl;
