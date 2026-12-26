@@ -3,6 +3,19 @@ import httpx
 from fastapi import HTTPException
 from app.config import settings
 
+# 农业领域常见同音误识纠错映射，可按演示话术继续补充
+ASR_CORRECTIONS = {
+    "白夜病": "白粉病",
+    "白叶病": "白粉病",
+    "白粉并": "白粉病",
+    "晚役病": "晚疫病",
+    "晚一病": "晚疫病",
+    "代森猛锌": "代森锰锌",
+    "代森蒙锌": "代森锰锌",
+    "甲双灵": "甲霜灵",
+    "甲霜林": "甲霜灵",
+    "嘧菌脂": "嘧菌酯",
+}
 
 class ASRService:
     async def transcribe(self, audio_bytes: bytes, filename: str = "audio.webm") -> dict:
