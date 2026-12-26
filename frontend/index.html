@@ -2,36 +2,152 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>助农问诊智能种植顾问</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <h1>助农问诊智能种植顾问</h1>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <button id="newChatBtn" class="new-chat-btn">＋ 新对话</button>
+      </div>
+      <div id="recordList" class="record-list"></div>
+      <div class="sidebar-footer">
+        <button id="refreshRecordsBtn" class="ghost">刷新记录</button>
+        <button id="clearHistoryBtn" class="ghost danger">清空历史</button>
+      </div>
+    </aside>
 
-  <section>
-    <h2>1. 拍照问诊</h2>
-    <input type="file" id="imageInput" accept="image/*">
-    <button id="uploadBtn">上传识别</button>
-    <pre id="visionResult"></pre>
-  </section>
+    <div class="app">
+      <header>
+        <h1>助农问诊智能种植顾问</h1>
+        <p>拍照识病 · 语音提问 · 方案朗读</p>
+      </header>
 
-  <section>
-    <h2>2. 语音提问</h2>
-    <button id="recordBtn">开始录音</button>
-    <p id="recordStatus"></p>
-    <input type="file" id="audioInput" accept="audio/*">
-    <button id="uploadAudioBtn">上传音频识别</button>
-    <pre id="asrResult"></pre>
-  </section>
+      <main id="chatBox" class="chat-box">
+        <div class="msg assistant">你好，我是助农问诊顾问。可以拍照或上传叶片图片，也可以直接说话或输入问题。</div>
+      </main>
 
-  <section>
-    <h2>3. 智能体对话</h2>
-    <textarea id="chatInput" rows="3" placeholder="输入问题，或使用上方语音识别结果"></textarea>
-    <button id="chatBtn">发送</button>
-    <button id="speakBtn">朗读回答</button>
-    <pre id="chatResult"></pre>
-  </section>
+      <div id="selectionBar" class="selection-bar hidden">
+        <span id="selectionCount">已选 0 条</span>
+        <button id="selectAllBtn" class="ghost">全选</button>
+        <button id="selectNoneBtn" class="ghost">全不选</button>
+        <button id="cancelSelectionBtn" class="ghost">取消</button>
+        <button id="exportSelectedBtn" class="send-btn">导出</button>
+        <button id="shareSelectedBtn" class="send-btn">分享</button>
+      </div>
 
-  <script src="app.js"></script>
+      <div id="previewBar" class="preview-bar hidden">
+        <img id="imagePreview" alt="预览">
+        <span id="previewName"></span>
+        <button id="clearPreviewBtn" class="ghost">移除</button>
+      </div>
+
+      <div id="imageActionModal" class="modal hidden">
+        <div class="modal-box action-box">
+          <h3>选择图片来源</h3>
+          <div class="action-list">
+            <button id="chooseCameraBtn" class="action-btn">📷 拍照</button>
+            <button id="chooseUploadBtn" class="action-btn">📁 上传图片</button>
+          </div>
+          <button id="closeActionModalBtn" class="ghost">取消</button>
+        </div>
+      </div>
+
+      <div id="exportModal" class="modal hidden">
+        <div class="modal-box">
+          <h3>选择导出格式</h3>
+          <div class="export-format-list">
+            <label><input type="radio" name="exportFmt" value="markdown" checked> Markdown (.md)</label>
+            <label><input type="radio" name="exportFmt" value="txt"> 纯文本 (.txt)</label>
+            <label><input type="radio" name="exportFmt" value="json"> JSON (.json，可用于导入)</label>
+          </div>
+          <div style="display:flex; gap:10px; justify-content:flex-end;">
+            <button id="cancelExportBtn" class="ghost">取消</button>
+            <button id="confirmExportBtn" class="send-btn">确认导出</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="shareModal" class="modal hidden">
+        <div class="modal-box">
+          <h3>选择分享方式</h3>
+          <div class="share-method-list">
+            <button id="shareCopyGenericBtn" class="action-btn">复制为通用对话文本（可粘贴给其他大模型）</button>
+            <button id="shareGenerateLinkBtn" class="action-btn">生成分享链接（本地）</button>
+          </div>
+          <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:10px;">
+            <button id="cancelShareBtn" class="ghost">取消</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="importModal" class="modal hidden">
+        <div class="modal-box">
+          <h3>导入对话</h3>
+          <p class="import-tip">支持选择 JSON / TXT 文件，或粘贴 JSON / “用户：/助手：”格式文本</p>
+          <input type="file" id="importFile" accept=".json,.txt" style="margin-bottom:8px;">
+          <textarea id="importText" rows="8" placeholder='例如：&#10;{"title":"导入对话","messages":[{"role":"user","content":"你好"},{"role":"assistant","content":"你好！"}]}'></textarea>
+          <div style="display:flex; gap:10px; justify-content:flex-end; margin-top:10px;">
+            <button id="cancelImportBtn" class="ghost">取消</button>
+            <button id="confirmImportBtn" class="send-btn">导入为历史对话</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="cameraModal" class="modal hidden">
+        <div class="modal-box">
+          <video id="cameraVideo" autoplay playsinline></video>
+          <div class="camera-actions">
+            <button id="captureBtn" class="send-btn">拍照</button>
+            <button id="closeCameraBtn" class="ghost">取消</button>
+          </div>
+        </div>
+      </div>
+
+      <footer class="composer">
+        <button class="icon-btn" id="imageEntryBtn" title="拍照或上传图片">📷</button>
+        <input type="file" id="imageInput" accept="image/*" hidden>
+
+        <button class="icon-btn" id="modeToggleBtn" title="切换文字/语音输入">🎤</button>
+
+        <div class="input-area">
+          <div id="textModeArea" class="text-mode-area">
+            <textarea id="chatInput" rows="1" placeholder="长按此处语音转文字"></textarea>
+            <div id="voiceHint" class="voice-hint hidden">
+              <span id="voiceHintText">长按语音转文字</span>
+            </div>
+          </div>
+
+          <div id="voiceModeArea" class="voice-mode-area hidden">
+            <button id="voiceRecordArea" class="voice-record-area">
+              <span id="voiceAreaText">按住说话，松手自动发送</span>
+              <span id="voiceAreaSub">上滑取消</span>
+            </button>
+            <div id="voiceStatus" class="voice-status"></div>
+          </div>
+        </div>
+
+        <button class="send-btn" id="chatBtn">发送</button>
+      </footer>
+
+      <div class="status-bar">
+        <span id="statusText"></span>
+
+        <!-- 智能搜索胶囊开关 -->
+        <button id="smartSearchBtn" class="smart-search-btn" type="button" title="开启智能搜索使用云端模型，关闭使用本地模型">
+          <span class="smart-icon">🌐</span>
+          <span class="smart-text">智能搜索</span>
+        </button>
+
+        <button id="importBtn" class="ghost">导入对话</button>
+        <button id="speakBtn" class="ghost">🔊 朗读回答</button>
+        <button id="stopSpeakBtn" class="ghost">停止</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
 </body>
 </html>
